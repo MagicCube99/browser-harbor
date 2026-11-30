@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796035225,
+  "generatedAt": 1796082402,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.1.8",
+      "version": "159.6.12.1.10",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_159_6_12_1_8.zip",
+        "fileName": "portable_x64_beta_159_6_12_1_10.zip",
         "format": "zip",
-        "size": 243076152,
+        "size": 243118396,
         "integrity": {
           "algorithm": "sha256",
-          "value": "c869a46efabc503e3d3b04b18d8906974c1bc46b25042c21ecd9f3c9430c2c16"
+          "value": "b4ea84f72800ccf67d5de61287070bf2ef8f42445bc2e8253167d73f3b60196d"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_1_8.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_1_10.zip"
         ],
         "signatureUrl": null
       },
@@ -208,26 +208,26 @@
     },
     {
       "target": "firefox",
-      "version": "162.0b3",
+      "version": "162.0b4",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "mozilla",
       "artifact": {
-        "fileName": "Firefox Setup 162.0b3.exe",
+        "fileName": "Firefox Setup 162.0b4.exe",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "85e4c1c2e7c92c11d14eb1b53bb9ed8428bb9df3a5c345b31e64c7dd8742c3f8"
+          "value": "a00c1beeb43f6dcb64f7d07c324d44e9e143855a432713624be736301b876e2a"
         },
         "urls": [
-          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0b3/win64/zh-CN/Firefox%20Setup%20162.0b3.exe"
+          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0b4/win64/zh-CN/Firefox%20Setup%20162.0b4.exe"
         ],
         "signatureUrl": null
       },
       "placement": "app",
       "innerArchive": null,
-      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0b3/SHA256SUMS",
+      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0b4/SHA256SUMS",
       "publishedAt": null
     },
     {
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.35",
+      "version": "8.3.4191.45",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.35.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
         "format": "sevenzip",
-        "size": 160153512,
+        "size": 160154352,
         "integrity": {
           "algorithm": "sha256",
-          "value": "d9cd421314ff8fd0f5a8b2a7dbb6818ac1dfe26882426253b26b89f09a66afdc"
+          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.35.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
         ],
         "signatureUrl": null
       },
