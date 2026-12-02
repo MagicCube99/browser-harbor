@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796127429,
+  "generatedAt": 1796209103,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -102,25 +102,25 @@
     },
     {
       "target": "chrome",
-      "version": "158.0.8127.89",
+      "version": "158.0.8127.108",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "chrome_omaha",
       "artifact": {
-        "fileName": "158.0.8127.89_chrome_installer_uncompressed.exe",
+        "fileName": "158.0.8127.108_chrome_installer_uncompressed.exe",
         "format": "sevenzip",
-        "size": 536490408,
+        "size": 537891240,
         "integrity": {
           "algorithm": "sha256",
-          "value": "e94768730a55bfe698d65899a9aa43d498a8816e7ce3b307bd9d07ac230a9371"
+          "value": "40f774f330cd4a5bb80bfb503219cecb3181016920d806da180786f44f9e7dfe"
         },
         "urls": [
-          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/cegotz2vlsfimli3uv34l7ztzm_158.0.8127.89/158.0.8127.89_chrome_installer_uncompressed.exe",
-          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/cegotz2vlsfimli3uv34l7ztzm_158.0.8127.89/158.0.8127.89_chrome_installer_uncompressed.exe",
-          "https://dl.google.com/release2/chrome/cegotz2vlsfimli3uv34l7ztzm_158.0.8127.89/158.0.8127.89_chrome_installer_uncompressed.exe",
-          "https://dl.google.com/release2/chrome/cegotz2vlsfimli3uv34l7ztzm_158.0.8127.89/158.0.8127.89_chrome_installer_uncompressed.exe",
-          "https://www.google.com/dl/release2/chrome/cegotz2vlsfimli3uv34l7ztzm_158.0.8127.89/158.0.8127.89_chrome_installer_uncompressed.exe",
-          "https://www.google.com/dl/release2/chrome/cegotz2vlsfimli3uv34l7ztzm_158.0.8127.89/158.0.8127.89_chrome_installer_uncompressed.exe"
+          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/ix64egnrqwfhwh52e73wysmu5i_158.0.8127.108/158.0.8127.108_chrome_installer_uncompressed.exe",
+          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/ix64egnrqwfhwh52e73wysmu5i_158.0.8127.108/158.0.8127.108_chrome_installer_uncompressed.exe",
+          "https://dl.google.com/release2/chrome/ix64egnrqwfhwh52e73wysmu5i_158.0.8127.108/158.0.8127.108_chrome_installer_uncompressed.exe",
+          "https://dl.google.com/release2/chrome/ix64egnrqwfhwh52e73wysmu5i_158.0.8127.108/158.0.8127.108_chrome_installer_uncompressed.exe",
+          "https://www.google.com/dl/release2/chrome/ix64egnrqwfhwh52e73wysmu5i_158.0.8127.108/158.0.8127.108_chrome_installer_uncompressed.exe",
+          "https://www.google.com/dl/release2/chrome/ix64egnrqwfhwh52e73wysmu5i_158.0.8127.108/158.0.8127.108_chrome_installer_uncompressed.exe"
         ],
         "signatureUrl": null
       },
@@ -232,27 +232,27 @@
     },
     {
       "target": "floorp",
-      "version": "12.21.3",
+      "version": "12.21.4",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
         "fileName": "floorp-windows-x86_64.portable.7z",
         "format": "sevenzip",
-        "size": 124945508,
+        "size": 124949884,
         "integrity": {
           "algorithm": "sha256",
-          "value": "209b2aae7b73c6dc136de60bd17ffc231dc7ad0467fa247db6d4aa97165e02b1"
+          "value": "6ab79a788213ce79a7de3208909d46e1aa1e3bcb9c61812d6c82f517490ebc61"
         },
         "urls": [
-          "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/download/v12.21.3/floorp-windows-x86_64.portable.7z"
+          "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/download/v12.21.4/floorp-windows-x86_64.portable.7z"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/tag/v12.21.3",
-      "publishedAt": "2026-11-29T05:16:15Z"
+      "source": "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/tag/v12.21.4",
+      "publishedAt": "2026-12-01T23:42:32Z"
     },
     {
       "target": "helium",
@@ -352,20 +352,20 @@
     },
     {
       "target": "sky_kakapo",
-      "version": "161.0",
+      "version": "161.0.1",
       "channel": "stable",
       "cpuBuild": "sse3",
       "provider": "sky_kakapo",
       "artifact": {
-        "fileName": "skykakapo-161.0-2026112217.en-US.win64-sse3-cspgo.7z",
+        "fileName": "skykakapo-161.0.1-2026120121.en-US.win64-sse3-cspgo.7z",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "ce57190954a116d70abba6723e5eaa38b5bf602a6225df31c7b58f1fb613827c"
+          "value": "85dc617053677b26842fc951daad81b86f6966a7e9b2ff56dc8f65f50d33b225"
         },
         "urls": [
-          "https://sourceforge.net/projects/skykakapo/files/161.0/skykakapo-161.0-2026112217.en-US.win64-sse3-cspgo.7z/download"
+          "https://sourceforge.net/projects/skykakapo/files/161.0.1/skykakapo-161.0.1-2026120121.en-US.win64-sse3-cspgo.7z/download"
         ],
         "signatureUrl": null
       },
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.45",
+      "version": "8.3.4191.47",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.47.x64.exe",
         "format": "sevenzip",
-        "size": 160154352,
+        "size": 160099240,
         "integrity": {
           "algorithm": "sha256",
-          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
+          "value": "be76967567c83ee3c1bbc54b93369fb4a3f9f1c50f4d647fc690cba88f59c6d2"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.47.x64.exe"
         ],
         "signatureUrl": null
       },
