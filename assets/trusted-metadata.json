@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796304309,
+  "generatedAt": 1796326215,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -53,21 +53,21 @@
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.1",
+      "version": "159.6.12.2",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_release_159_6_12_1.zip",
+        "fileName": "portable_x64_release_159_6_12_2.zip",
         "format": "zip",
-        "size": 243480935,
+        "size": 243497141,
         "integrity": {
           "algorithm": "sha256",
-          "value": "e57261a810b379cf55b69c93c798301d99234468e09ec5ebaae9a6ed492abf69"
+          "value": "d071272e6e9508b586a2b24b9d43d412e2674755c69914685b0797da7587425d"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_1.zip",
-          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_1.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_2.zip",
+          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_2.zip"
         ],
         "signatureUrl": null
       },
@@ -496,20 +496,20 @@
     },
     {
       "target": "turbo",
-      "version": "158.0.8127.89",
+      "version": "158.0.8127.91",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "turbo",
       "artifact": {
-        "fileName": "Turbo_158.0.8127.89_portable.7z",
+        "fileName": "Turbo_158.0.8127.91_portable.7z",
         "format": "sevenzip",
-        "size": 132414208,
+        "size": 132440962,
         "integrity": {
           "algorithm": "sha256",
-          "value": "0dd2e8e0c29586da95d398627b77dc80c38a01de70bbbed9bd57c1d9e41a9350"
+          "value": "6b477c3080ecddef989bf0509c3b36b2498d12c9f913432bf31864278f26d2ca"
         },
         "urls": [
-          "https://dl.tbrowser.cn/download/Turbo_158.0.8127.89_portable.7z"
+          "https://dl.tbrowser.cn/download/Turbo_158.0.8127.91_portable.7z"
         ],
         "signatureUrl": null
       },
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.1.4087.61",
+      "version": "8.3.4191.52",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.1.4087.61.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.52.x64.exe",
         "format": "sevenzip",
-        "size": 146559912,
+        "size": 160177064,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5f897427cb9caee96751b8b4a08eefb83898008fb5d9ad7e5d1323a1b4b55179"
+          "value": "1569743dfbaeccbf968767e661c4899e7e6c3dfb383295a69b8ec7d33f98a77d"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.1.4087.61.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.52.x64.exe"
         ],
         "signatureUrl": null
       },
