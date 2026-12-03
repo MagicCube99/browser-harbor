@@ -1,73 +1,73 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796223818,
+  "generatedAt": 1796304309,
   "expiresAt": 253402300799,
   "releases": [
     {
       "target": "brave",
-      "version": "1.100.62",
+      "version": "1.101.62",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.100.62-win32-x64.zip",
+        "fileName": "brave-v1.101.62-win32-x64.zip",
         "format": "zip",
-        "size": 260491273,
+        "size": 263967543,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5d7502e7497f2daeff4d33acd935ed9bd51aaca183acf95a2e185fde37191114"
+          "value": "3812dcb36cf570e73161f8c9102b940ade99e9a6df2ad3fd95844b09cb52d6e7"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.100.62/brave-v1.100.62-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.101.62/brave-v1.101.62-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.100.62",
-      "publishedAt": "2026-12-02T11:12:42Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.101.62",
+      "publishedAt": "2026-12-03T08:24:17Z"
     },
     {
       "target": "brave",
-      "version": "1.101.59",
+      "version": "1.102.61",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.101.59-win32-x64.zip",
+        "fileName": "brave-v1.102.61-win32-x64.zip",
         "format": "zip",
-        "size": 262759996,
+        "size": 263995115,
         "integrity": {
           "algorithm": "sha256",
-          "value": "209dbf91750466c77222143f14066008566e01758bf6e9463cb64be83d455606"
+          "value": "46ea7514fb6bcc3b62346b2325b3b23bbc9937c55b29ff7265d85daeb0e7a9c4"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.101.59/brave-v1.101.59-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.102.61/brave-v1.102.61-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.101.59",
-      "publishedAt": "2026-11-30T05:09:25Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.61",
+      "publishedAt": "2026-12-03T05:13:52Z"
     },
     {
       "target": "catsxp",
-      "version": "158.6.11.4",
+      "version": "159.6.12.1",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_release_158_6_11_4.zip",
+        "fileName": "portable_x64_release_159_6_12_1.zip",
         "format": "zip",
-        "size": 241498124,
+        "size": 243480935,
         "integrity": {
           "algorithm": "sha256",
-          "value": "2d06256f4fa1322609944f10efcf2d399bffbc154dc996c476572f195ae6ee1d"
+          "value": "e57261a810b379cf55b69c93c798301d99234468e09ec5ebaae9a6ed492abf69"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_158_6_11_4.zip",
-          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_158_6_11_4.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_1.zip",
+          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_1.zip"
         ],
         "signatureUrl": null
       },
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.1.12",
+      "version": "159.6.12.1.13",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_159_6_12_1_12.zip",
+        "fileName": "portable_x64_beta_159_6_12_1_13.zip",
         "format": "zip",
-        "size": 243138258,
+        "size": 243480935,
         "integrity": {
           "algorithm": "sha256",
-          "value": "b5c1ecb804ed3c552b29acfb5edc9212f76b0470286ec5bddeb187c48b0cf649"
+          "value": "5177ee442f4b61eebebffe74d337baaf82b6f18b8aac6c2bfbc75f559a6ddec3"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_1_12.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_1_13.zip"
         ],
         "signatureUrl": null
       },
@@ -131,25 +131,25 @@
     },
     {
       "target": "chrome",
-      "version": "159.0.8154.33",
+      "version": "160.0.8195.7",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "chrome_omaha",
       "artifact": {
-        "fileName": "159.0.8154.33_chrome_installer_uncompressed.exe",
+        "fileName": "160.0.8195.7_chrome_installer_uncompressed.exe",
         "format": "sevenzip",
-        "size": 540949416,
+        "size": 770753448,
         "integrity": {
           "algorithm": "sha256",
-          "value": "278ce6c0656bb487aebaf062157bd9d80c41e32e01225991f8f2a1c8e5fdfce0"
+          "value": "568109f3583f24afa72e19492bc278a98b33664843df2433a22ba267a141a0af"
         },
         "urls": [
-          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/ad5qleimopvibikppaxug4hqzqyq_159.0.8154.33/159.0.8154.33_chrome_installer_uncompressed.exe",
-          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/ad5qleimopvibikppaxug4hqzqyq_159.0.8154.33/159.0.8154.33_chrome_installer_uncompressed.exe",
-          "https://dl.google.com/release2/chrome/ad5qleimopvibikppaxug4hqzqyq_159.0.8154.33/159.0.8154.33_chrome_installer_uncompressed.exe",
-          "https://dl.google.com/release2/chrome/ad5qleimopvibikppaxug4hqzqyq_159.0.8154.33/159.0.8154.33_chrome_installer_uncompressed.exe",
-          "https://www.google.com/dl/release2/chrome/ad5qleimopvibikppaxug4hqzqyq_159.0.8154.33/159.0.8154.33_chrome_installer_uncompressed.exe",
-          "https://www.google.com/dl/release2/chrome/ad5qleimopvibikppaxug4hqzqyq_159.0.8154.33/159.0.8154.33_chrome_installer_uncompressed.exe"
+          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
+          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
+          "https://dl.google.com/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
+          "https://dl.google.com/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
+          "https://www.google.com/dl/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
+          "https://www.google.com/dl/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe"
         ],
         "signatureUrl": null
       },
@@ -208,26 +208,26 @@
     },
     {
       "target": "firefox",
-      "version": "162.0b4",
+      "version": "162.0b5",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "mozilla",
       "artifact": {
-        "fileName": "Firefox Setup 162.0b4.exe",
+        "fileName": "Firefox Setup 162.0b5.exe",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "a00c1beeb43f6dcb64f7d07c324d44e9e143855a432713624be736301b876e2a"
+          "value": "65b86d66194f8bee38f8c7d08f8a44feb291a38971ef84e4b92b160759239c0a"
         },
         "urls": [
-          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0b4/win64/zh-CN/Firefox%20Setup%20162.0b4.exe"
+          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0b5/win64/zh-CN/Firefox%20Setup%20162.0b5.exe"
         ],
         "signatureUrl": null
       },
       "placement": "app",
       "innerArchive": null,
-      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0b4/SHA256SUMS",
+      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0b5/SHA256SUMS",
       "publishedAt": null
     },
     {
@@ -256,27 +256,27 @@
     },
     {
       "target": "helium",
-      "version": "0.22.5.1",
+      "version": "0.22.6.1",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "helium_0.22.5.1_x64-windows.zip",
+        "fileName": "helium_0.22.6.1_x64-windows.zip",
         "format": "zip",
-        "size": 204303449,
+        "size": 205284934,
         "integrity": {
           "algorithm": "sha256",
-          "value": "95e006962f35b6e6eca0eec1f4d36cf9c7fa295b8601ab3a4de33d200bfaee02"
+          "value": "e8c2e72adfedf0b8c0ccf32f473b4c978d23f4d84834c10fa09393987327f5b6"
         },
         "urls": [
-          "https://github.com/imputnet/helium-windows/releases/download/0.22.5.1/helium_0.22.5.1_x64-windows.zip"
+          "https://github.com/imputnet/helium-windows/releases/download/0.22.6.1/helium_0.22.6.1_x64-windows.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/imputnet/helium-windows/releases/tag/0.22.5.1",
-      "publishedAt": "2026-11-25T19:11:58Z"
+      "source": "https://github.com/imputnet/helium-windows/releases/tag/0.22.6.1",
+      "publishedAt": "2026-12-02T17:52:30Z"
     },
     {
       "target": "iceweasel",
@@ -304,51 +304,51 @@
     },
     {
       "target": "iceweasel",
-      "version": "161.0",
+      "version": "161.0.1",
       "channel": "release",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Iceweasel-v161.0.l10n_win64_pgo.7z",
+        "fileName": "Iceweasel-v161.0.1.l10n_win64_pgo.7z",
         "format": "sevenzip",
-        "size": 93176441,
+        "size": 93191137,
         "integrity": {
           "algorithm": "sha256",
-          "value": "31b1504ba08493f45f194fb6317501792daea28925e7234b97197eee3bf0c42e"
+          "value": "84af0ceb8fc8e66a8fb79e6f25fe33ee41a5f44d2b2ceee8b5cfae18a07664b6"
         },
         "urls": [
-          "https://github.com/adonais/iceweasel/releases/download/v161.0/Iceweasel-v161.0.l10n_win64_pgo.7z"
+          "https://github.com/adonais/iceweasel/releases/download/v161.0.1/Iceweasel-v161.0.1.l10n_win64_pgo.7z"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/adonais/iceweasel/releases/tag/v161.0",
-      "publishedAt": "2026-11-21T09:58:51Z"
+      "source": "https://github.com/adonais/iceweasel/releases/tag/v161.0.1",
+      "publishedAt": "2026-12-03T06:59:59Z"
     },
     {
       "target": "libre_wolf",
-      "version": "161.0",
+      "version": "161.0.1",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "libre_wolf",
       "artifact": {
-        "fileName": "librewolf-161.0-1-windows-x86_64-portable.zip",
+        "fileName": "librewolf-161.0.1-1-windows-x86_64-portable.zip",
         "format": "zip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "b035e5d10beb6291fe7033e4479d8e6c79a8281c29c5904ec9fbe6fab3d83c0a"
+          "value": "ce829b951a0852af7f8697944ab3180b184309822c7c6dde3359463bb0d8a845"
         },
         "urls": [
-          "https://dl.librewolf.net/librewolf/161.0-1/librewolf-161.0-1-windows-x86_64-portable.zip"
+          "https://dl.librewolf.net/librewolf/161.0.1-1/librewolf-161.0.1-1-windows-x86_64-portable.zip"
         ],
-        "signatureUrl": "https://dl.librewolf.net/librewolf/161.0-1/librewolf-161.0-1-windows-x86_64-portable.zip.sig"
+        "signatureUrl": "https://dl.librewolf.net/librewolf/161.0.1-1/librewolf-161.0.1-1-windows-x86_64-portable.zip.sig"
       },
       "placement": "native_package",
       "innerArchive": null,
       "source": "https://librewolf.dev/api/v1/repos/librewolf/bsys6/releases?limit=1",
-      "publishedAt": "2026-11-25T05:12:59Z"
+      "publishedAt": "2026-12-02T23:28:02Z"
     },
     {
       "target": "sky_kakapo",
