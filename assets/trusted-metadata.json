@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796326215,
+  "generatedAt": 1796372817,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.102.61",
+      "version": "1.102.62",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.102.61-win32-x64.zip",
+        "fileName": "brave-v1.102.62-win32-x64.zip",
         "format": "zip",
-        "size": 263995115,
+        "size": 265210448,
         "integrity": {
           "algorithm": "sha256",
-          "value": "46ea7514fb6bcc3b62346b2325b3b23bbc9937c55b29ff7265d85daeb0e7a9c4"
+          "value": "2ffa12fee2e6438ed8a4d7cfefa18060438e689f88d79f8eaaac55963ffedf3c"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.102.61/brave-v1.102.61-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.102.62/brave-v1.102.62-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.61",
-      "publishedAt": "2026-12-03T05:13:52Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.62",
+      "publishedAt": "2026-12-04T05:12:58Z"
     },
     {
       "target": "catsxp",
@@ -280,27 +280,27 @@
     },
     {
       "target": "iceweasel",
-      "version": "115.46.0esr",
+      "version": "115.47.0esr",
       "channel": "esr",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Iceweasel-v115.46.0esr.l10n_win64_pgo.7z",
+        "fileName": "Iceweasel-v115.47.0esr.l10n_win64_pgo.7z",
         "format": "sevenzip",
-        "size": 59241033,
+        "size": 59432623,
         "integrity": {
           "algorithm": "sha256",
-          "value": "638b33b5ffd702a69d44ee452d29a3dc46274656023f7f353206c59eb3771e62"
+          "value": "a53f34ee83eb1e5487dd710d4ef2ccbcd194a620adfd133bf5740ca55c8dd902"
         },
         "urls": [
-          "https://github.com/adonais/iceweasel/releases/download/v115.46.0esr/Iceweasel-v115.46.0esr.l10n_win64_pgo.7z"
+          "https://github.com/adonais/iceweasel/releases/download/v115.47.0esr/Iceweasel-v115.47.0esr.l10n_win64_pgo.7z"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/adonais/iceweasel/releases/tag/v115.46.0esr",
-      "publishedAt": "2026-11-19T02:32:48Z"
+      "source": "https://github.com/adonais/iceweasel/releases/tag/v115.47.0esr",
+      "publishedAt": "2026-12-03T19:43:39Z"
     },
     {
       "target": "iceweasel",
