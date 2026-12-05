@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796431821,
+  "generatedAt": 1796456759,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -256,27 +256,27 @@
     },
     {
       "target": "helium",
-      "version": "0.22.6.1",
+      "version": "0.22.7.1",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "helium_0.22.6.1_x64-windows.zip",
+        "fileName": "helium_0.22.7.1_x64-windows.zip",
         "format": "zip",
-        "size": 205284934,
+        "size": 205139183,
         "integrity": {
           "algorithm": "sha256",
-          "value": "e8c2e72adfedf0b8c0ccf32f473b4c978d23f4d84834c10fa09393987327f5b6"
+          "value": "3e78fd83315fd12c8e65ff6860eaf0af6e6e470ad045de15e79037f19145b449"
         },
         "urls": [
-          "https://github.com/imputnet/helium-windows/releases/download/0.22.6.1/helium_0.22.6.1_x64-windows.zip"
+          "https://github.com/imputnet/helium-windows/releases/download/0.22.7.1/helium_0.22.7.1_x64-windows.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/imputnet/helium-windows/releases/tag/0.22.6.1",
-      "publishedAt": "2026-12-02T17:52:30Z"
+      "source": "https://github.com/imputnet/helium-windows/releases/tag/0.22.7.1",
+      "publishedAt": "2026-12-04T20:15:26Z"
     },
     {
       "target": "iceweasel",
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.52",
+      "version": "8.3.4191.45",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.52.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
         "format": "sevenzip",
-        "size": 160177064,
+        "size": 160154352,
         "integrity": {
           "algorithm": "sha256",
-          "value": "1569743dfbaeccbf968767e661c4899e7e6c3dfb383295a69b8ec7d33f98a77d"
+          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.52.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
         ],
         "signatureUrl": null
       },
