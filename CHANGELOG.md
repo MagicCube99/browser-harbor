@@ -2,6 +2,13 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.7 — 2026-12-06
+
+- Brave downloads now prefer Brave's official download source. GitHub and acceleration routes are used only when the official source or its metadata is unavailable.
+- Large downloads automatically measure the available routes and may switch to a faster one when the current route stays slow, including between Brave's two official download addresses. No new setting is required.
+- The official package is usually smaller than the GitHub package, reducing the download size; final integrity verification is unchanged.
+- Other supported browsers also compare multiple official addresses automatically when they are available.
+
 ## v0.9.6 — 2026-11-16
 
 - Microsoft Edge support has been discontinued; Browser Harbor now manages 14 browsers. The public README and user guide explain why Edge can no longer be made portable reliably.
