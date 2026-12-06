@@ -29,7 +29,7 @@ fn channel_identity(
         ReleaseChannel::Beta => Ok((
             "{103BD053-949B-43A8-9120-2E424887DE11}",
             "beta",
-            "Brave-Beta",
+            "Brave-Browser-Beta",
         )),
         _ => Err(ProviderError::UnsupportedSelection),
     }
@@ -51,8 +51,10 @@ pub(super) async fn resolve_at(
 fn request(channel: ReleaseChannel) -> Result<String, ProviderError> {
     let (app, ap, _) = channel_identity(channel)?;
     // Fixed generic capabilities only; never machine identifiers, ping or event reports.
+    // The Omaha endpoint rejects the Windows build number combined with a zero
+    // app version (HTTP 400); this is the shape working Omaha clients send.
     Ok(format!(
-        r#"<?xml version="1.0" encoding="UTF-8"?><request protocol="3.0" updater="Omaha" updaterversion="1.3.361.151" shell_version="1.3.361.151" ismachine="0" sessionid="{{11111111-1111-1111-1111-111111111111}}" installsource="ondemand" requestid="{{22222222-2222-2222-2222-222222222222}}" dedup="cr" domainjoined="0"><hw physmemory="8" sse="1" sse2="1" sse3="1" ssse3="1" sse41="1" sse42="1" avx="1"/><os platform="win" version="10.0.26100.0" arch="x64"/><app appid="{app}" version="0.0.0.0" ap="{ap}" lang="en"><updatecheck/></app></request>"#
+        r#"<?xml version="1.0" encoding="UTF-8"?><request protocol="3.0" updater="Omaha" updaterversion="1.3.361.151" shell_version="1.3.361.151" ismachine="0" sessionid="{{11111111-1111-1111-1111-111111111111}}" installsource="ondemand" requestid="{{22222222-2222-2222-2222-222222222222}}" dedup="cr" domainjoined="0"><hw physmemory="8" sse="1" sse2="1" sse3="1" ssse3="1" sse41="1" sse42="1" avx="1"/><os platform="win" version="10" sp="" arch="x64"/><app appid="{app}" ap="{ap}" version="" nextversion="" lang="" brand="" client=""><updatecheck/></app></request>"#
     ))
 }
 
@@ -224,7 +226,7 @@ pub(super) mod tests {
                     "{AFE6A462-C574-4B8A-AF43-4CC60DF4563B}",
                     "{103BD053-949B-43A8-9120-2E424887DE11}",
                 )
-                .replace("Brave-Release/release", "Brave-Beta/beta")
+                .replace("Brave-Release/release", "Brave-Browser-Beta/beta")
                 .replace("158.1.100.62", "159.1.102.61")
         } else {
             STABLE.to_owned()
@@ -252,7 +254,8 @@ pub(super) mod tests {
             let xml = request(channel).unwrap();
             assert!(xml.contains(&format!("appid=\"{app}\"")));
             assert!(xml.contains(&format!("ap=\"{ap}\"")));
-            assert!(xml.contains("version=\"0.0.0.0\""));
+            assert!(xml.contains(r#"<os platform="win" version="10" sp="" arch="x64"/>"#));
+            assert!(xml.contains(r#"version="" nextversion="" lang="" brand="" client=""#,));
             for forbidden in ["<ping", "<event", "userid", "machineid"] {
                 assert!(!xml.contains(forbidden));
             }
@@ -284,7 +287,7 @@ pub(super) mod tests {
                 "{AFE6A462-C574-4B8A-AF43-4CC60DF4563B}",
                 "{103BD053-949B-43A8-9120-2E424887DE11}",
             )
-            .replace("Brave-Release/release", "Brave-Beta/beta")
+            .replace("Brave-Release/release", "Brave-Browser-Beta/beta")
             .replace("158.1.100.62", "159.1.102.61");
         assert_eq!(
             parse(&beta, ReleaseChannel::Beta).unwrap().version,
@@ -361,7 +364,7 @@ pub(super) mod tests {
                 "https://updates-cdn.bravesoftware.com",
                 "https://evil.example",
             ),
-            ("Brave-Release/release", "Brave-Beta/beta"),
+            ("Brave-Release/release", "Brave-Browser-Beta/beta"),
             ("/158.1.100.62/x64/", "/158.1.100.61/x64/"),
             ("brave_installer-x64.exe", "BraveBrowserSetup.exe"),
             ("brave_installer-x64.exe", "delta.7z"),
