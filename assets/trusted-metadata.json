@@ -1,31 +1,31 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796529514,
+  "generatedAt": 1796563889,
   "expiresAt": 253402300799,
   "releases": [
     {
       "target": "brave",
-      "version": "1.101.62",
+      "version": "1.100.62",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.101.62-win32-x64.zip",
+        "fileName": "brave-v1.100.62-win32-x64.zip",
         "format": "zip",
-        "size": 263967543,
+        "size": 260491273,
         "integrity": {
           "algorithm": "sha256",
-          "value": "3812dcb36cf570e73161f8c9102b940ade99e9a6df2ad3fd95844b09cb52d6e7"
+          "value": "5d7502e7497f2daeff4d33acd935ed9bd51aaca183acf95a2e185fde37191114"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.101.62/brave-v1.101.62-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.100.62/brave-v1.100.62-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.101.62",
-      "publishedAt": "2026-12-03T08:24:17Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.100.62",
+      "publishedAt": "2026-12-02T11:12:42Z"
     },
     {
       "target": "brave",
@@ -304,27 +304,27 @@
     },
     {
       "target": "iceweasel",
-      "version": "161.0.1",
+      "version": "162.0",
       "channel": "release",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Iceweasel-v161.0.1.l10n_win64_pgo.7z",
+        "fileName": "Iceweasel-v162.0.l10n_win64_pgo.7z",
         "format": "sevenzip",
-        "size": 93191137,
+        "size": 94089629,
         "integrity": {
           "algorithm": "sha256",
-          "value": "84af0ceb8fc8e66a8fb79e6f25fe33ee41a5f44d2b2ceee8b5cfae18a07664b6"
+          "value": "ae5d6501895325b169a3faa9c5f7f68e7a8b70ab4a9d54ff23a35bd7b83ccbd7"
         },
         "urls": [
-          "https://github.com/adonais/iceweasel/releases/download/v161.0.1/Iceweasel-v161.0.1.l10n_win64_pgo.7z"
+          "https://github.com/adonais/iceweasel/releases/download/v162.0/Iceweasel-v162.0.l10n_win64_pgo.7z"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/adonais/iceweasel/releases/tag/v161.0.1",
-      "publishedAt": "2026-12-03T06:59:59Z"
+      "source": "https://github.com/adonais/iceweasel/releases/tag/v162.0",
+      "publishedAt": "2026-12-06T11:57:05Z"
     },
     {
       "target": "libre_wolf",
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.45",
+      "version": "8.3.4191.52",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.52.x64.exe",
         "format": "sevenzip",
-        "size": 160154352,
+        "size": 160177064,
         "integrity": {
           "algorithm": "sha256",
-          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
+          "value": "1569743dfbaeccbf968767e661c4899e7e6c3dfb383295a69b8ec7d33f98a77d"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.52.x64.exe"
         ],
         "signatureUrl": null
       },
