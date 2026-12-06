@@ -1,8 +1,31 @@
 use browser_harbor::{
-    domain::{settings::NetworkSettings, target::TargetId},
+    domain::{
+        release::{CpuBuild, ProviderKind, ReleaseChannel},
+        settings::NetworkSettings,
+        target::TargetId,
+    },
     providers::ProviderResolver,
     services::http::HttpClient,
 };
+
+#[tokio::test]
+#[ignore = "requires access to Brave's official Omaha endpoint"]
+async fn brave_omaha_resolves_the_official_installer() {
+    let http = HttpClient::new(&NetworkSettings::default()).unwrap();
+    let resolver = ProviderResolver::new(http);
+    for channel in [ReleaseChannel::Stable, ReleaseChannel::Beta] {
+        let release = resolver
+            .resolve(TargetId::Brave, channel, CpuBuild::X64)
+            .await
+            .unwrap();
+        assert_eq!(
+            release.provider,
+            ProviderKind::BraveOmaha,
+            "{channel:?} fell back to GitHub"
+        );
+        assert_eq!(release.artifact.file_name, "brave_installer-x64.exe");
+    }
+}
 
 #[tokio::test]
 #[ignore = "requires access to official browser and runtime metadata endpoints"]
