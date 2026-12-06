@@ -2,12 +2,18 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
-## v0.9.7 — 2026-12-06
+## v0.9.8 — 2026-12-06
+
+- Fixed Brave downloads in v0.9.7 silently falling back to the GitHub package; Brave Stable and Beta now really use Brave's official download source, so automatic route selection can apply to the official installer.
+- v0.9.7 is withdrawn; replace it with v0.9.8. Automatic route selection, other supported browsers, and final integrity verification are unchanged.
+
+## v0.9.7 — 2026-12-06 (withdrawn)
 
 - Brave downloads now prefer Brave's official download source. GitHub and acceleration routes are used only when the official source or its metadata is unavailable.
 - Large downloads automatically measure the available routes and may switch to a faster one when the current route stays slow, including between Brave's two official download addresses. No new setting is required.
 - The official package is usually smaller than the GitHub package, reducing the download size; final integrity verification is unchanged.
 - Other supported browsers also compare multiple official addresses automatically when they are available.
+- Withdrawn: Brave's official source did not actually take effect and checks fell back to the GitHub package. Fixed in v0.9.8.
 
 ## v0.9.6 — 2026-11-16
 
