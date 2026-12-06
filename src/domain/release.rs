@@ -8,6 +8,7 @@ use super::target::TargetId;
 #[serde(rename_all = "snake_case")]
 pub enum ProviderKind {
     ChromeOmaha,
+    BraveOmaha,
     Mozilla,
     GitHubRelease,
     LibreWolf,

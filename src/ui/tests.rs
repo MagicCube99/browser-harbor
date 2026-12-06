@@ -16,7 +16,8 @@ use tempfile::tempdir;
 use super::{
     BODY_FONT_SIZE, BrowserHarborApp, DetailTab, LIGHT_PALETTE, ProgramIdentity, StatusTone,
     chrome_plus_update_button_label, chrome_plus_update_hover, configure_context,
-    create_auto_shortcut, installed_channel_label, relation_status, set_language,
+    create_auto_shortcut, download_diagnostics_dir, installed_channel_label, relation_status,
+    set_language,
 };
 use crate::{
     app::{
@@ -966,6 +967,96 @@ fn vivaldi_warns_about_password_portability_without_overflowing_the_compact_wind
 }
 
 #[test]
+fn brave_source_link_tracks_the_actual_checked_artifact_provider() {
+    use crate::domain::release::ProviderKind;
+    let mut harness = harness();
+    harness.state_mut().state.select(TargetId::Brave);
+    let metadata: crate::services::trusted_metadata::TrustedMetadata =
+        serde_json::from_str(include_str!("../../assets/trusted-metadata.json")).unwrap();
+    let mut release = metadata
+        .releases
+        .into_iter()
+        .find(|release| {
+            release.target == TargetId::Brave && release.channel == ReleaseChannel::Stable
+        })
+        .unwrap();
+    for provider in [ProviderKind::GitHubRelease, ProviderKind::BraveOmaha] {
+        release.provider = provider;
+        let check =
+            UpstreamCheck::fresh(release.version.clone(), release.channel, release.cpu_build);
+        harness
+            .state_mut()
+            .record_checked_release(TargetId::Brave, check, release.clone());
+        harness.run();
+        let label = super::provider_label(provider);
+        harness.get_by_role_and_label(Role::Link, label);
+    }
+}
+
+#[test]
+fn brave_source_survives_download_cache_expiry_and_install_invalidation() {
+    use crate::app::operation::{OperationEvent, OperationPhase};
+    let directory = tempdir().unwrap();
+    let (sender, receiver) = std::sync::mpsc::channel();
+    let mut app = app_with_operation_receiver(&directory, receiver);
+    app.state.select(TargetId::Brave);
+    app.state.update_draft(|settings| {
+        settings
+            .targets
+            .get_mut(&TargetId::Brave)
+            .unwrap()
+            .auto_create_shortcut = false;
+    });
+    let metadata: crate::services::trusted_metadata::TrustedMetadata =
+        serde_json::from_str(include_str!("../../assets/trusted-metadata.json")).unwrap();
+    let release = metadata
+        .releases
+        .into_iter()
+        .find(|release| {
+            release.target == TargetId::Brave && release.channel == ReleaseChannel::Stable
+        })
+        .unwrap();
+    let check = UpstreamCheck::fresh(release.version.clone(), release.channel, release.cpu_build);
+    app.record_checked_release(TargetId::Brave, check, release.clone());
+    let key = (TargetId::Brave, release.channel, release.cpu_build);
+    app.checked_releases.get_mut(&key).unwrap().observed_at = 0;
+    let mut harness = harness_for(app);
+    harness.run();
+    assert!(
+        harness
+            .state()
+            .cached_release(
+                TargetId::Brave,
+                &harness.state().state.draft().targets[&TargetId::Brave]
+            )
+            .is_none()
+    );
+    harness.get_by_role_and_label(Role::Link, "GitHub Release");
+    // Simulate successful install's real event path, which invalidates reuse.
+    sender
+        .send(OperationEvent {
+            target: TargetId::Brave,
+            phase: OperationPhase::Installed {
+                receipt: crate::services::install::InstallReceipt {
+                    version: release.version,
+                    catsxp_build: None,
+                    installed_channel: None,
+                    browser_directory: directory.path().join("App"),
+                    data_directory: directory.path().join("Data"),
+                    profile_directory: directory.path().join("Profiles"),
+                    cache_directory: None,
+                    chrome_plus_version: None,
+                    previous_chrome_plus_version: None,
+                },
+            },
+        })
+        .unwrap();
+    harness.run();
+    assert!(!harness.state().checked_releases.contains_key(&key));
+    harness.get_by_role_and_label(Role::Link, "GitHub Release");
+}
+
+#[test]
 fn footer_shows_release_menu_at_the_right_edge() {
     assert_eq!(
         super::RELEASES_URL,
@@ -1222,6 +1313,7 @@ fn app_with_operation_receiver(
         allow_local_package: false,
         allow_signed_metadata_cache: true,
         cached_release: None,
+        diagnostics_dir: None,
     });
     operation.receiver = receiver;
     let state = AppState::new(
@@ -3045,4 +3137,15 @@ fn catsxp_downgrade_does_not_claim_an_equal_base_version() {
     harness.run();
     harness.get_by_label("确认降级浏览器");
     assert!(harness.query_by_label("当前 EXE 的基础版本相同，但无法确认渠道或 Beta 修订。继续将安装当前选择的渠道和修订。").is_none());
+}
+
+#[test]
+fn download_diagnostics_live_below_the_config_directory_logs_folder() {
+    let config = PathBuf::from(r"C:\Users\me\AppData\Local\browser-harbor\BrowserHarbor.json");
+    assert_eq!(
+        download_diagnostics_dir(&config),
+        Some(PathBuf::from(
+            r"C:\Users\me\AppData\Local\browser-harbor\logs"
+        ))
+    );
 }

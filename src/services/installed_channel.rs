@@ -41,11 +41,21 @@ fn files(target: TargetId, program: &Path, version: &str) -> io::Result<Option<[
     let Some(parent) = probe.executable.parent() else {
         return Ok(None);
     };
-    let mut candidates = vec![parent.join(version).join(core), parent.join(core)];
-    // Brave's product version can differ from its Chromium version directory.
-    if let Ok(file_version) =
-        crate::infra::windows::version_info::executable_file_version(&probe.executable)
+    let file_version =
+        crate::infra::windows::version_info::executable_file_version(&probe.executable).ok();
+    if target == TargetId::Brave
+        && let Some(raw) = file_version.as_deref()
     {
+        let parts = raw.split('.').collect::<Vec<_>>();
+        if parts.len() == 4 && parts[1] == "1" && parts[1..].join(".") == version {
+            // Official Brave binaries load this exact versioned core. Never let
+            // a retained root/product-version DLL substitute for it.
+            let core = parent.join(raw).join(core);
+            return Ok(core.is_file().then_some([probe.executable, core]));
+        }
+    }
+    let mut candidates = vec![parent.join(version).join(core), parent.join(core)];
+    if let Some(file_version) = file_version {
         candidates.push(parent.join(file_version).join(core));
     }
     let core = candidates.into_iter().find(|path| path.is_file());

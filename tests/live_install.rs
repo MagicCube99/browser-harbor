@@ -161,6 +161,7 @@ async fn verify_catsxp_portable_install(selected_channel: ReleaseChannel) {
                 release: descriptor,
                 observed_at: now,
             }),
+            diagnostics_dir: None,
         });
         let mut observed = false;
         loop {

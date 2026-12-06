@@ -103,6 +103,8 @@ pub enum InstallError {
     InvalidExecutable,
     #[error("existing program directory does not contain the expected executable")]
     ExistingTargetMismatch,
+    #[error("Brave Omaha package has an unsupported or incomplete layout at {0}")]
+    InvalidBraveLayout(PathBuf),
     #[error("required {0} runtime is missing")]
     RuntimeMissing(&'static str),
     #[error("installed Chrome++ content does not match the verified runtime")]
@@ -287,6 +289,9 @@ impl InstallService {
         } else {
             extracted
         };
+        if request.release.provider == crate::domain::release::ProviderKind::BraveOmaha {
+            validate_brave_omaha_layout(&payload, &request.release)?;
+        }
         let located = find_executable(&payload, request.release.target)?;
         if matches!(request.release.placement, ProgramPlacement::NativePackage) {
             return install_native_package(
@@ -1218,6 +1223,48 @@ fn placement_paths(
         }
         ProgramPlacement::NativePackage => Err(InstallError::ExecutableNotFound),
     }
+}
+
+fn validate_brave_omaha_layout(
+    payload: &Path,
+    release: &ReleaseDescriptor,
+) -> Result<(), InstallError> {
+    let invalid = || InstallError::InvalidBraveLayout(payload.to_path_buf());
+    let entries = fs::read_dir(payload)
+        .map_err(|source| io_error(payload, source))?
+        .collect::<Result<Vec<_>, _>>()
+        .map_err(|source| io_error(payload, source))?;
+    let program = payload.join("Chrome-bin");
+    if release.target != TargetId::Brave
+        || release.placement != ProgramPlacement::NativePackage
+        || entries.len() != 1
+        || entries[0].path() != program
+        || !program.is_dir()
+        || program.join("chrome.exe").exists()
+    {
+        return Err(invalid());
+    }
+    let executable = program.join("brave.exe");
+    if !executable.is_file() || !is_pe_x64(&executable)? {
+        return Err(invalid());
+    }
+    let raw = crate::infra::windows::version_info::executable_file_version(&executable)
+        .map_err(|_| invalid())?;
+    let parts = raw.split('.').collect::<Vec<_>>();
+    if parts.len() != 4
+        || parts[1..].join(".") != release.version
+        || !program.join(&raw).join("chrome.dll").is_file()
+        || program.join("chrome.dll").exists()
+        || program.join(&release.version).join("chrome.dll").exists()
+    {
+        return Err(invalid());
+    }
+    let probe = super::version_probe::probe_local_version(TargetId::Brave, &program)
+        .map_err(|_| invalid())?;
+    if probe.version != release.version {
+        return Err(invalid());
+    }
+    Ok(())
 }
 
 fn stored_browser_directory(
@@ -2284,6 +2331,245 @@ mod tests {
                     target.display_name()
                 );
             }
+        }
+    }
+
+    fn brave_omaha_fixture(
+        directory: &Path,
+        variant: &str,
+    ) -> (std::path::PathBuf, String, Vec<u8>) {
+        // Minimal PE with a real version resource. It is only parsed, never executed.
+        let mut exe = vec![0u8; 0x600];
+        exe[..2].copy_from_slice(b"MZ");
+        exe[0x3c..0x40].copy_from_slice(&0x80u32.to_le_bytes());
+        exe[0x80..0x84].copy_from_slice(b"PE\0\0");
+        exe[0x84..0x86].copy_from_slice(&0x8664u16.to_le_bytes());
+        exe[0x86..0x88].copy_from_slice(&1u16.to_le_bytes());
+        exe[0x94..0x96].copy_from_slice(&240u16.to_le_bytes());
+        let opt = 0x98;
+        exe[opt..opt + 2].copy_from_slice(&0x20bu16.to_le_bytes());
+        for (offset, value) in [
+            (32, 0x1000u32),
+            (36, 0x200),
+            (56, 0x2000),
+            (60, 0x200),
+            (108, 16),
+            (128, 0x1000),
+            (132, 0x400),
+        ] {
+            exe[opt + offset..opt + offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        let section = opt + 240;
+        exe[section..section + 5].copy_from_slice(b".rsrc");
+        for (offset, value) in [
+            (8, 0x400u32),
+            (12, 0x1000),
+            (16, 0x400),
+            (20, 0x200),
+            (36, 0x40000040),
+        ] {
+            exe[section + offset..section + offset + 4].copy_from_slice(&value.to_le_bytes());
+        }
+        for (offset, id, next) in [
+            (0x200, 16u32, 0x80000018u32),
+            (0x218, 1, 0x80000030),
+            (0x230, 0x409, 0x48),
+        ] {
+            exe[offset + 14..offset + 16].copy_from_slice(&1u16.to_le_bytes());
+            exe[offset + 16..offset + 20].copy_from_slice(&id.to_le_bytes());
+            exe[offset + 20..offset + 24].copy_from_slice(&next.to_le_bytes());
+        }
+        let mut resource = vec![0u8; 6];
+        for word in "VS_VERSION_INFO".encode_utf16().chain(std::iter::once(0)) {
+            resource.extend_from_slice(&word.to_le_bytes());
+        }
+        while !resource.len().is_multiple_of(4) {
+            resource.push(0);
+        }
+        for value in [
+            0xFEEF04BDu32,
+            0x10000,
+            (158 << 16) | 1,
+            (100 << 16) | 62,
+            (158 << 16) | 1,
+            (100 << 16) | 62,
+            0x3f,
+            0,
+            0x40004,
+            1,
+            0,
+            0,
+            0,
+        ] {
+            resource.extend_from_slice(&value.to_le_bytes());
+        }
+        let length = resource.len() as u16;
+        resource[..2].copy_from_slice(&length.to_le_bytes());
+        resource[2..4].copy_from_slice(&52u16.to_le_bytes());
+        exe[0x248..0x24c].copy_from_slice(&0x1060u32.to_le_bytes());
+        exe[0x24c..0x250].copy_from_slice(&(resource.len() as u32).to_le_bytes());
+        exe[0x260..0x260 + resource.len()].copy_from_slice(&resource);
+        let source = directory.join("inner-source");
+        let wrapper = source.join("Chrome-bin");
+        fs::create_dir_all(wrapper.join("158.1.100.62")).unwrap();
+        fs::write(wrapper.join("brave.exe"), &exe).unwrap();
+        fs::write(
+            wrapper.join("158.1.100.62/chrome.dll"),
+            b"brave core fixture",
+        )
+        .unwrap();
+        match variant {
+            "missing-core" => fs::remove_file(wrapper.join("158.1.100.62/chrome.dll")).unwrap(),
+            "extra-wrapper" => {
+                fs::create_dir(source.join("other")).unwrap();
+                fs::write(source.join("other/marker"), b"unexpected sibling").unwrap();
+            }
+            "multiple-exe" => {
+                fs::write(wrapper.join("chrome.exe"), &exe).unwrap();
+            }
+            "root-core" => {
+                fs::write(wrapper.join("chrome.dll"), b"conflicting core").unwrap();
+            }
+            "product-core" => {
+                fs::create_dir(wrapper.join("1.100.62")).unwrap();
+                fs::write(wrapper.join("1.100.62/chrome.dll"), b"conflicting core").unwrap();
+            }
+            _ => {}
+        }
+        let outer_source = directory.join("outer-source");
+        fs::create_dir(&outer_source).unwrap();
+        let mut inner = ArchiveWriter::create(outer_source.join("chrome.7z")).unwrap();
+        inner.push_source_path(&source, |_| true).unwrap();
+        inner.finish().unwrap();
+        let archive = directory.join("brave_installer-x64.exe");
+        let mut outer = ArchiveWriter::create(&archive).unwrap();
+        outer.push_source_path(&outer_source, |_| true).unwrap();
+        outer.finish().unwrap();
+        (archive, "1.100.62".into(), exe)
+    }
+
+    #[test]
+    fn brave_omaha_double_archive_records_raw_version_core_and_relative_runtime_paths() {
+        for channel in [ReleaseChannel::Stable, ReleaseChannel::Beta] {
+            let directory = tempdir().unwrap();
+            let (archive, version, exe) = brave_omaha_fixture(directory.path(), "valid");
+            let root = directory.path().join("Brave");
+            let mut descriptor = release(&version, &archive);
+            descriptor.target = TargetId::Brave;
+            descriptor.channel = channel;
+            descriptor.provider = ProviderKind::BraveOmaha;
+            descriptor.placement = ProgramPlacement::NativePackage;
+            descriptor.artifact.format = ArchiveFormat::SevenZip;
+            descriptor.inner_archive = Some("chrome.7z".into());
+            let mut install = request(descriptor, &archive, &root);
+            install.chrome_plus_runtime = Some(chrome_plus_runtime(
+                &directory.path().join("runtime.7z"),
+                "1.18.3",
+            ));
+            let receipt = InstallService::install(install.clone()).unwrap();
+            assert_eq!(receipt.browser_directory, root.join("App"));
+            assert_eq!(fs::read(root.join("App/brave.exe")).unwrap(), exe);
+            assert!(root.join("App/158.1.100.62/chrome.dll").is_file());
+            let identity = receipt.installed_channel.unwrap();
+            assert_eq!(identity.channel, channel);
+            assert_eq!(identity.version, "1.100.62");
+            assert_eq!(
+                identity.executable_sha256,
+                hex::encode(Sha256::digest(&exe))
+            );
+            assert_eq!(
+                identity.core_sha256,
+                hex::encode(Sha256::digest(b"brave core fixture"))
+            );
+            let (ini, _) = crate::infra::ini::read_ini(&root.join("App/chrome++.ini")).unwrap();
+            assert!(ini.contains(r"%app%\..\Profiles"), "{ini}");
+            fs::write(root.join("Profiles/keep"), b"profile preserved").unwrap();
+            install.release.channel = if channel == ReleaseChannel::Stable {
+                ReleaseChannel::Beta
+            } else {
+                ReleaseChannel::Stable
+            };
+            // Native commits retain unrelated existing entries. Neither a stale root
+            // nor a product-version core may override the executable's raw-version core.
+            fs::write(root.join("App/chrome.dll"), b"stale root core").unwrap();
+            fs::create_dir(root.join("App/1.100.62")).unwrap();
+            fs::write(root.join("App/1.100.62/chrome.dll"), b"stale product core").unwrap();
+            let updated = InstallService::install(install).unwrap();
+            let identity = updated.installed_channel.unwrap();
+            assert_ne!(identity.channel, channel);
+            assert_eq!(
+                identity.core_sha256,
+                hex::encode(Sha256::digest(b"brave core fixture"))
+            );
+            let cancellation = std::sync::atomic::AtomicBool::new(false);
+            assert!(
+                super::super::installed_channel::observe(
+                    TargetId::Brave,
+                    &root.join("App"),
+                    Some(&identity),
+                    &cancellation
+                )
+                .unwrap()
+                .is_some()
+            );
+            fs::write(
+                root.join("App/158.1.100.62/chrome.dll"),
+                b"replaced actual core",
+            )
+            .unwrap();
+            assert!(
+                super::super::installed_channel::observe(
+                    TargetId::Brave,
+                    &root.join("App"),
+                    Some(&identity),
+                    &cancellation
+                )
+                .unwrap()
+                .is_none()
+            );
+            assert_eq!(
+                fs::read(root.join("Profiles/keep")).unwrap(),
+                b"profile preserved"
+            );
+        }
+    }
+
+    #[test]
+    fn brave_omaha_rejects_ambiguous_layout_or_missing_core_before_replacing_old_program() {
+        for variant in [
+            "missing-core",
+            "extra-wrapper",
+            "multiple-exe",
+            "root-core",
+            "product-core",
+        ] {
+            let directory = tempdir().unwrap();
+            let (archive, version, _) = brave_omaha_fixture(directory.path(), variant);
+            let root = directory.path().join("Brave");
+            fs::create_dir_all(root.join("App")).unwrap();
+            fs::write(root.join("App/brave.exe"), fake_x64_exe()).unwrap();
+            fs::create_dir_all(root.join("Profiles")).unwrap();
+            fs::write(root.join("Profiles/keep"), b"profile").unwrap();
+            let mut descriptor = release(&version, &archive);
+            descriptor.target = TargetId::Brave;
+            descriptor.provider = ProviderKind::BraveOmaha;
+            descriptor.placement = ProgramPlacement::NativePackage;
+            descriptor.artifact.format = ArchiveFormat::SevenZip;
+            descriptor.inner_archive = Some("chrome.7z".into());
+            let mut install = request(descriptor, &archive, &root);
+            install.chrome_plus_runtime = Some(chrome_plus_runtime(
+                &directory.path().join("runtime.7z"),
+                "1.18.3",
+            ));
+            assert!(
+                InstallService::install(install).is_err(),
+                "accepted {variant}"
+            );
+            assert_eq!(
+                fs::read(root.join("App/brave.exe")).unwrap(),
+                fake_x64_exe()
+            );
+            assert_eq!(fs::read(root.join("Profiles/keep")).unwrap(), b"profile");
         }
     }
 

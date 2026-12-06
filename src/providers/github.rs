@@ -43,16 +43,29 @@ pub async fn resolve(
     cpu_build: CpuBuild,
 ) -> Result<ReleaseDescriptor, ProviderError> {
     let (owner, repository) = github_repository(target);
-    let releases = if matches!(target, TargetId::Brave | TargetId::Iceweasel) {
-        let url = format!(
+    let url = if matches!(target, TargetId::Brave | TargetId::Iceweasel) {
+        format!(
             "https://api.github.com/repos/{owner}/{repository}/releases?per_page={RELEASES_PER_PAGE}"
-        );
-        http.get_json_candidates::<Vec<GitHubRelease>>(&github_api_candidates(&url))
+        )
+    } else {
+        format!("https://api.github.com/repos/{owner}/{repository}/releases/latest")
+    };
+    resolve_at(http, target, channel, cpu_build, &url).await
+}
+
+pub(super) async fn resolve_at(
+    http: &HttpClient,
+    target: TargetId,
+    channel: ReleaseChannel,
+    cpu_build: CpuBuild,
+    url: &str,
+) -> Result<ReleaseDescriptor, ProviderError> {
+    let releases = if matches!(target, TargetId::Brave | TargetId::Iceweasel) {
+        http.get_json_candidates::<Vec<GitHubRelease>>(&github_api_candidates(url))
             .await?
     } else {
-        let url = format!("https://api.github.com/repos/{owner}/{repository}/releases/latest");
         vec![
-            http.get_json_candidates::<GitHubRelease>(&github_api_candidates(&url))
+            http.get_json_candidates::<GitHubRelease>(&github_api_candidates(url))
                 .await?,
         ]
     };
@@ -116,7 +129,10 @@ fn select_release(
             };
             releases
                 .into_iter()
-                .find(|release| release.name.starts_with(prefix))
+                .find(|release| {
+                    release.name.starts_with(prefix)
+                        && (channel != ReleaseChannel::Stable || !release.prerelease)
+                })
                 .ok_or(ProviderError::NoCompatibleAsset)
         }
         TargetId::Iceweasel => {
@@ -376,6 +392,66 @@ mod tests {
             .tag_name,
             "v1.100.45",
         );
+    }
+
+    #[test]
+    fn brave_stable_rejects_release_prereleases_without_changing_beta() {
+        let mut preview = release("v1.101.62", &["brave-v1.101.62-win32-x64.zip"]);
+        preview.name = "Release v1.101.62".into();
+        preview.prerelease = true;
+        let mut stable = release("v1.100.62", &["brave-v1.100.62-win32-x64.zip"]);
+        stable.name = "Release v1.100.62".into();
+        let mut beta = release("v1.102.62", &["brave-v1.102.62-win32-x64.zip"]);
+        beta.name = "Beta v1.102.62".into();
+        beta.prerelease = true;
+        let mut nightly = release("v1.103.6", &["brave-v1.103.6-win32-x64.zip"]);
+        nightly.name = "Nightly v1.103.6".into();
+        let fixtures = vec![preview, nightly, beta, stable];
+        for releases in [fixtures.clone(), fixtures.into_iter().rev().collect()] {
+            for (channel, expected) in [
+                (ReleaseChannel::Stable, "v1.100.62"),
+                (ReleaseChannel::Beta, "v1.102.62"),
+            ] {
+                assert_eq!(
+                    select_release(releases.clone(), TargetId::Brave, channel, CpuBuild::X64)
+                        .unwrap()
+                        .tag_name,
+                    expected
+                );
+            }
+        }
+    }
+
+    #[test]
+    fn brave_stable_does_not_cross_channels_when_formal_windows_payload_is_missing() {
+        let mut preview = release("v1.101.62", &["brave-v1.101.62-win32-x64.zip"]);
+        preview.name = "Release v1.101.62".into();
+        preview.prerelease = true;
+        let mut stable = release(
+            "v1.100.62",
+            &[
+                "BraveMonoarm64.apk",
+                "brave-v1.100.62-win32-x64-symbols.zip",
+                "brave-v1.100.62-win32-x64-origin.zip",
+            ],
+        );
+        stable.name = "Release v1.100.62".into();
+        let mut beta = release("v1.102.62", &["brave-v1.102.62-win32-x64.zip"]);
+        beta.name = "Beta v1.102.62".into();
+        let mut draft = release("v1.100.61", &["brave-v1.100.61-win32-x64.zip"]);
+        draft.name = "Release v1.100.61".into();
+        draft.draft = true;
+        for releases in [vec![preview, stable, beta, draft], vec![]] {
+            assert!(matches!(
+                select_release(
+                    releases,
+                    TargetId::Brave,
+                    ReleaseChannel::Stable,
+                    CpuBuild::X64
+                ),
+                Err(super::ProviderError::NoCompatibleAsset)
+            ));
+        }
     }
 
     #[test]
