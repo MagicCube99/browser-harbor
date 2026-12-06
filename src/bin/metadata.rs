@@ -284,7 +284,7 @@ async fn refresh(
         chrome_plus: Some(chrome_plus),
         libportable: Some(libportable),
     };
-    let bytes = serde_json::to_vec_pretty(&metadata)?;
+    let bytes = serialize_legacy_metadata(&metadata)?;
     fs::write(output_path, [bytes.as_slice(), b"\n"].concat())?;
     Ok(())
 }
@@ -455,6 +455,24 @@ fn safe_refresh_error(error: &dyn std::error::Error) -> String {
         .join(" ")
 }
 
+fn serialize_legacy_metadata(
+    metadata: &TrustedMetadata,
+) -> Result<Vec<u8>, Box<dyn std::error::Error>> {
+    for release in &metadata.releases {
+        if release.provider == browser_harbor::domain::release::ProviderKind::BraveOmaha
+            || (release.target == TargetId::Brave
+                && (release.provider
+                    != browser_harbor::domain::release::ProviderKind::GitHubRelease
+                    || release.artifact.format
+                        != browser_harbor::domain::release::ArchiveFormat::Zip
+                    || release.inner_archive.is_some()))
+        {
+            return Err("legacy schema1 feed requires Brave GitHub ZIP descriptors".into());
+        }
+    }
+    Ok(serde_json::to_vec_pretty(metadata)?)
+}
+
 async fn resolve_target(
     provider: &ProviderResolver,
     target: TargetId,
@@ -463,7 +481,10 @@ async fn resolve_target(
 ) -> Result<ReleaseDescriptor, Box<dyn std::error::Error>> {
     let mut last_error = None;
     for attempt in 1..=2 {
-        match provider.resolve(target, channel, cpu_build).await {
+        match provider
+            .resolve_legacy_metadata(target, channel, cpu_build)
+            .await
+        {
             Ok(descriptor) => return Ok(descriptor),
             Err(error) => {
                 eprintln!(
@@ -853,6 +874,66 @@ mod tests {
         },
     };
     use sha2::{Digest, Sha256};
+
+    #[test]
+    fn legacy_feed_serialization_rejects_new_provider_and_brave_exe() {
+        let baseline = TrustedMetadata::load_embedded().unwrap();
+        for change_provider in [true, false] {
+            let mut metadata = baseline.clone();
+            let brave = metadata
+                .releases
+                .iter_mut()
+                .find(|release| release.target == TargetId::Brave)
+                .unwrap();
+            if change_provider {
+                brave.provider = ProviderKind::BraveOmaha;
+            } else {
+                brave.artifact.format = ArchiveFormat::SevenZip;
+                brave.inner_archive = Some("chrome.7z".into());
+            }
+            assert!(super::serialize_legacy_metadata(&metadata).is_err());
+        }
+    }
+
+    #[test]
+    fn whole_legacy_feed_is_readable_by_old_closed_provider_enum() {
+        #[derive(serde::Deserialize)]
+        #[serde(rename_all = "snake_case")]
+        enum OldProvider {
+            ChromeOmaha,
+            Mozilla,
+            GitHubRelease,
+            LibreWolf,
+            Catsxp,
+            SkyKakapo,
+            Turbo,
+            Vivaldi,
+        }
+        #[derive(serde::Deserialize)]
+        struct OldRelease {
+            provider: OldProvider,
+        }
+        #[derive(serde::Deserialize)]
+        struct OldFeed {
+            releases: Vec<OldRelease>,
+        }
+        let baseline = TrustedMetadata::load_embedded().unwrap();
+        let bytes = super::serialize_legacy_metadata(&baseline).unwrap();
+        let old: OldFeed = serde_json::from_slice(&bytes).unwrap();
+        assert_eq!(old.releases.len(), baseline.releases.len());
+        assert!(
+            old.releases
+                .iter()
+                .any(|release| matches!(release.provider, OldProvider::GitHubRelease))
+        );
+        for channel in [ReleaseChannel::Stable, ReleaseChannel::Beta] {
+            let release = baseline
+                .release(TargetId::Brave, channel, CpuBuild::X64)
+                .unwrap();
+            assert_eq!(release.provider, ProviderKind::GitHubRelease);
+            assert_eq!(release.artifact.format, ArchiveFormat::Zip);
+        }
+    }
 
     #[test]
     fn content_change_advances_generation_even_if_the_clock_moves_backward() {

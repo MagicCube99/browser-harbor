@@ -27,8 +27,15 @@ use crate::domain::{
     settings::NetworkSettings,
 };
 
+#[cfg(test)]
+mod comparison;
+mod diagnostics;
+mod measured;
 mod partial;
+mod policy;
 mod routes;
+mod segments;
+mod speed;
 use partial::PartialDownload;
 #[cfg(test)]
 pub(super) mod test_server;
@@ -53,6 +60,10 @@ pub struct Downloader {
     fallback_client: reqwest::Client,
     cache_dir: PathBuf,
     cancellation: Arc<AtomicBool>,
+    policy: policy::DownloadPolicy,
+    diagnostics_dir: Option<PathBuf>,
+    #[cfg(test)]
+    observations: Arc<comparison::Observations>,
 }
 
 impl Downloader {
@@ -71,7 +82,18 @@ impl Downloader {
             fallback_client,
             cache_dir,
             cancellation,
+            policy: policy::DownloadPolicy::MeasuredSequentialTightEtaGate,
+            diagnostics_dir: None,
+            #[cfg(test)]
+            observations: Arc::new(comparison::Observations::default()),
         }
+    }
+
+    /// Attaches the runtime diagnostics directory. The production policy is fixed at
+    /// construction; there is no environment or UI switch.
+    pub fn with_diagnostics(mut self, diagnostics_dir: Option<PathBuf>) -> Self {
+        self.diagnostics_dir = diagnostics_dir;
+        self
     }
 
     pub fn cancellation_token(&self) -> Arc<AtomicBool> {
@@ -102,24 +124,22 @@ impl Downloader {
         let cached = self.cached_path(artifact);
         if cached.is_file() {
             let mut file = File::open(&cached).map_err(|error| ServiceError::io(&cached, error))?;
-            match verify_open_file_with_cancel(
-                &mut file,
+            if accept_cached_verification(
                 &cached,
-                artifact,
-                Some(&self.cancellation),
-            ) {
-                Ok(()) => return Ok(cached),
-                Err(_) => {
-                    fs::remove_file(&cached).map_err(|error| ServiceError::io(&cached, error))?;
-                }
+                verify_open_file_with_cancel(
+                    &mut file,
+                    &cached,
+                    artifact,
+                    Some(&self.cancellation),
+                ),
+            )? {
+                return Ok(cached);
             }
         }
 
         let mut part = PartialDownload::open(&self.cache_dir, artifact)?;
-        if artifact
-            .size
-            .is_some_and(|size| part.len().ok() == Some(size))
-        {
+        let retained = part.len()?;
+        if artifact.size == Some(retained) {
             match self.hash_partial(&mut part, artifact) {
                 Ok(_) => return part.publish(&cached, artifact, Some(&self.cancellation)),
                 Err(ServiceError::HashMismatch { .. }) => part.reset()?,
@@ -128,20 +148,68 @@ impl Downloader {
                     return Err(error);
                 }
             }
-        } else if artifact
-            .size
-            .is_some_and(|size| part.len().ok().is_some_and(|length| length > size))
-        {
+        } else if artifact.size.is_some_and(|size| retained > size) {
             part.reset()?;
         }
         let candidates = UrlRouter::candidates(artifact, network)?;
         let direct_hosts = accelerator_hosts(network);
+        let retained = part.len()?;
+        let remaining = artifact.size.map(|size| size.saturating_sub(retained));
+        if self.policy != policy::DownloadPolicy::Legacy
+            && policy::should_use_measured(self.policy, remaining)
+        {
+            // The combination policy keeps diagnostics when the runtime supplied a
+            // directory; Legacy never constructs this object.
+            let diagnostics =
+                if self.policy == policy::DownloadPolicy::MeasuredSequentialTightEtaGate {
+                    self.diagnostics_dir.as_ref().map(|directory| {
+                        diagnostics::DownloadDiagnostics::new(directory.clone(), self.policy)
+                    })
+                } else {
+                    None
+                };
+            let result = self
+                .download_measured(
+                    artifact,
+                    &mut part,
+                    candidates,
+                    &direct_hosts,
+                    &mut progress,
+                    diagnostics.as_ref(),
+                )
+                .await;
+            let status = match &result {
+                Ok(()) => {
+                    if diagnostics
+                        .as_ref()
+                        .is_some_and(|diagnostics| diagnostics.switch_count() > 0)
+                    {
+                        diagnostics::Status::Switched
+                    } else {
+                        diagnostics::Status::Completed
+                    }
+                }
+                Err(ServiceError::Cancelled) => diagnostics::Status::Cancelled,
+                Err(_) => diagnostics::Status::Failed,
+            };
+            if let Some(diagnostics) = &diagnostics {
+                diagnostics.finish(status);
+            }
+            match result {
+                Ok(()) => return part.publish(&cached, artifact, Some(&self.cancellation)),
+                Err(error) => {
+                    part.close(false);
+                    return Err(error);
+                }
+            }
+        }
         let candidates = match routes::order_candidates(
             &self.direct_client,
             candidates,
             &direct_hosts,
             artifact.size,
             &self.cancellation,
+            None,
         )
         .await
         {
@@ -672,6 +740,20 @@ impl StreamingHasher {
     }
 }
 
+fn accept_cached_verification(
+    path: &Path,
+    verification: Result<(), ServiceError>,
+) -> Result<bool, ServiceError> {
+    match verification {
+        Ok(()) => Ok(true),
+        Err(ServiceError::HashMismatch { .. } | ServiceError::SizeMismatch { .. }) => {
+            fs::remove_file(path).map_err(|error| ServiceError::io(path, error))?;
+            Ok(false)
+        }
+        Err(error) => Err(error),
+    }
+}
+
 pub fn verify_artifact(path: &Path, artifact: &Artifact) -> Result<(), ServiceError> {
     let mut file = File::open(path).map_err(|error| ServiceError::io(path, error))?;
     verify_open_file(&mut file, path, artifact)
@@ -809,6 +891,31 @@ mod tests {
             super::test_server::write_all(&mut socket, &response).unwrap();
         });
         format!("http://{address}/artifact.zip")
+    }
+
+    #[test]
+    fn cache_verification_keeps_files_on_cancellation_and_io() {
+        use crate::services::ServiceError;
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("verified-cache.zip");
+        for error in [
+            ServiceError::Cancelled,
+            ServiceError::io(&path, std::io::Error::other("read interrupted")),
+        ] {
+            std::fs::write(&path, b"retained cache").unwrap();
+            let result = super::accept_cached_verification(&path, Err(error));
+            assert!(
+                result.is_err(),
+                "terminal verification failure must propagate"
+            );
+            assert_eq!(std::fs::read(&path).unwrap(), b"retained cache");
+        }
+        let mismatch = ServiceError::HashMismatch {
+            expected: "a".into(),
+            actual: "b".into(),
+        };
+        assert!(!super::accept_cached_verification(&path, Err(mismatch)).unwrap());
+        assert!(!path.exists(), "only a proven invalid cache is evicted");
     }
 
     #[tokio::test]
@@ -1727,5 +1834,69 @@ mod tests {
             .unwrap();
         assert_eq!(fs::read(path).unwrap(), bytes);
         server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn combination_policy_enters_measured_at_twenty_mib_and_writes_redacted_diagnostics() {
+        use super::policy::DownloadPolicy;
+        let bytes = vec![59u8; 20 * 1024 * 1024 + 17];
+        let url = serve_once(bytes.clone(), "200 OK");
+        let directory = tempdir().unwrap();
+        let downloader = Downloader {
+            policy: DownloadPolicy::MeasuredSequentialTightEtaGate,
+            diagnostics_dir: Some(directory.path().to_path_buf()),
+            ..Downloader::new(
+                reqwest::Client::new(),
+                directory.path().to_path_buf(),
+                Arc::new(AtomicBool::new(false)),
+            )
+        };
+        let path = downloader
+            .download(
+                &artifact(url.clone(), &bytes),
+                &NetworkSettings::default(),
+                |_| {},
+            )
+            .await
+            .unwrap();
+        assert_eq!(fs::read(path).unwrap(), bytes);
+
+        let diagnostics =
+            fs::read_to_string(directory.path().join("download-policy.jsonl")).unwrap();
+        assert_eq!(diagnostics.lines().count(), 1);
+        let value: serde_json::Value = serde_json::from_str(diagnostics.trim_end()).unwrap();
+        assert_eq!(value["policy"], "measured_sequential_tight_eta");
+        assert_eq!(value["status"], "completed");
+        assert_eq!(value["reason"], "none");
+        assert_eq!(value["reprobes"], 0);
+        assert_eq!(value["switches"], 0);
+        assert!(
+            value["http_requests"]
+                .as_u64()
+                .is_some_and(|count| count >= 1)
+        );
+        assert!(!diagnostics.contains(url.as_str()));
+        assert!(!diagnostics.contains(directory.path().to_string_lossy().as_ref()));
+    }
+
+    #[tokio::test]
+    async fn below_floor_download_never_creates_policy_diagnostics() {
+        let bytes = b"small body".to_vec();
+        let url = serve_once(bytes.clone(), "200 OK");
+        let directory = tempdir().unwrap();
+        let downloader = Downloader {
+            diagnostics_dir: Some(directory.path().to_path_buf()),
+            ..Downloader::new(
+                reqwest::Client::new(),
+                directory.path().to_path_buf(),
+                Arc::new(AtomicBool::new(false)),
+            )
+        };
+        let path = downloader
+            .download(&artifact(url, &bytes), &NetworkSettings::default(), |_| {})
+            .await
+            .unwrap();
+        assert_eq!(fs::read(path).unwrap(), bytes);
+        assert!(!directory.path().join("download-policy.jsonl").exists());
     }
 }

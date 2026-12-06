@@ -181,6 +181,9 @@ pub struct StartOperationRequest {
     pub allow_local_package: bool,
     pub allow_signed_metadata_cache: bool,
     pub cached_release: Option<CachedReleaseMetadata>,
+    /// Runtime-only directory for the experimental local diagnostics file. Never
+    /// persisted into the configuration schema.
+    pub diagnostics_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -369,7 +372,8 @@ async fn run_operation(
             fallback_client,
             request.cache_dir.clone(),
             cancellation.clone(),
-        );
+        )
+        .with_diagnostics(request.diagnostics_dir.clone());
         let runtime = download_chrome_plus_runtime(&downloader, &request, release, &emit).await?;
         let receipt = ChromePlusUpdateService::update(ChromePlusUpdateRequest {
             target,
@@ -506,6 +510,12 @@ async fn run_operation(
                 metadata_checked_at = Some(metadata.generated_at);
                 descriptor
             }
+            Err(crate::providers::ProviderError::Service(
+                error @ (crate::services::ServiceError::Cancelled
+                | crate::services::ServiceError::ResolutionTimedOut),
+            )) => {
+                return Err(Box::new(error));
+            }
             Err(error) => {
                 let (metadata, source) = load_trusted_metadata_for_release(
                     &http,
@@ -614,7 +624,8 @@ async fn run_operation(
         fallback_client,
         request.cache_dir.clone(),
         cancellation.clone(),
-    );
+    )
+    .with_diagnostics(request.diagnostics_dir.clone());
     emit(OperationPhase::Preparing);
     let browser_artifact = if let Some(local) = request
         .target_config
@@ -2054,6 +2065,7 @@ mod tests {
                         release: release.clone(),
                         observed_at: unix_now(),
                     }),
+                    diagnostics_dir: None,
                 },
                 sender,
                 std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2079,6 +2091,47 @@ mod tests {
             )));
             assert!(!directory.path().join("cache").exists());
         }
+    }
+
+    #[tokio::test]
+    async fn cancelled_brave_check_returns_typed_error_without_signed_fallback() {
+        let directory = tempfile::tempdir().unwrap();
+        let target = crate::domain::target::TargetId::Brave;
+        let (sender, receiver) = std::sync::mpsc::channel();
+        let result = super::run_operation(
+            super::StartOperationRequest {
+                target,
+                channel_change_confirmed: false,
+                mode: super::OperationMode::Check,
+                target_config: crate::domain::settings::TargetConfig::for_target(target),
+                network: crate::domain::settings::NetworkSettings::default(),
+                cache_dir: directory.path().join("unused-cache"),
+                current_version: None,
+                chrome_plus_expected_version: None,
+                replace_same_version: false,
+                allow_local_package: false,
+                allow_signed_metadata_cache: true,
+                cached_release: None,
+                diagnostics_dir: None,
+            },
+            sender,
+            std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
+        )
+        .await;
+        let error = result.err().unwrap();
+        assert!(
+            matches!(
+                error.downcast_ref::<crate::services::ServiceError>(),
+                Some(crate::services::ServiceError::Cancelled)
+            ),
+            "{error}"
+        );
+        assert!(
+            !receiver
+                .try_iter()
+                .any(|event| matches!(event.phase, super::OperationPhase::Notice(_)))
+        );
+        assert!(!directory.path().join("unused-cache").exists());
     }
 
     #[tokio::test]
@@ -2115,6 +2168,7 @@ mod tests {
                     release,
                     observed_at: unix_now(),
                 }),
+                diagnostics_dir: None,
             },
             sender,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2155,6 +2209,7 @@ mod tests {
                 allow_local_package: false,
                 allow_signed_metadata_cache: true,
                 cached_release: None,
+                diagnostics_dir: None,
             },
             sender,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2210,6 +2265,7 @@ mod tests {
                     release,
                     observed_at: unix_now(),
                 }),
+                diagnostics_dir: None,
             },
             sender,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2305,6 +2361,7 @@ mod tests {
                 allow_local_package: false,
                 allow_signed_metadata_cache: true,
                 cached_release: None,
+                diagnostics_dir: None,
             },
             sender,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),

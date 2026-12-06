@@ -196,10 +196,29 @@ impl HttpClient {
                 .send()
                 .await
                 .map_err(|error| transport_error(&parsed, error))?;
-            ensure_success(response, &parsed)?
-                .text()
+            let mut response = ensure_success(response, &parsed)?;
+            const MAX_XML_BYTES: usize = 1024 * 1024;
+            if response
+                .content_length()
+                .is_some_and(|size| size > MAX_XML_BYTES as u64)
+            {
+                return Err(ServiceError::ResponseTooLarge);
+            }
+            let mut bytes = Vec::new();
+            while let Some(chunk) = response
+                .chunk()
                 .await
-                .map_err(|error| transport_error(&parsed, error))
+                .map_err(|error| transport_error(&parsed, error))?
+            {
+                if chunk.len() > MAX_XML_BYTES - bytes.len() {
+                    return Err(ServiceError::ResponseTooLarge);
+                }
+                bytes.extend_from_slice(&chunk);
+            }
+            String::from_utf8(bytes).map_err(|_| ServiceError::Transport {
+                host: parsed.host_str().unwrap_or("unknown").to_owned(),
+                reason: "XML response is not UTF-8".to_owned(),
+            })
         })
         .await
     }
@@ -480,6 +499,139 @@ mod tests {
                 let next = http.get_bytes(&format!("http://{address}/next")).await;
                 assert!(matches!(next, Err(super::ServiceError::ResolutionTimedOut)));
             }
+        }
+    }
+
+    #[tokio::test]
+    async fn xml_post_is_incrementally_bounded_and_rejects_invalid_utf8() {
+        use crate::services::download::test_server::TestListener;
+        for chunked in [false, true] {
+            for size in [1024 * 1024, 1024 * 1024 + 1] {
+                let (listener, address) = TestListener::bind().unwrap();
+                let server = thread::spawn(move || {
+                    let mut socket = listener.accept().unwrap();
+                    let mut buffer = [0; 4096];
+                    let _ = socket.read(&mut buffer);
+                    let header = if chunked {
+                        "Transfer-Encoding: chunked\r\n".to_owned()
+                    } else {
+                        format!("Content-Length: {size}\r\n")
+                    };
+                    if socket
+                        .write_all(
+                            format!("HTTP/1.1 200 OK\r\n{header}Connection: close\r\n\r\n")
+                                .as_bytes(),
+                        )
+                        .is_err()
+                    {
+                        return;
+                    }
+                    for start in (0..size).step_by(8192) {
+                        let len = (size - start).min(8192);
+                        let bytes = vec![b'a'; len];
+                        let packet = if chunked {
+                            [format!("{len:x}\r\n").as_bytes(), &bytes, b"\r\n"].concat()
+                        } else {
+                            bytes
+                        };
+                        if socket.write_all(&packet).is_err() {
+                            return;
+                        }
+                    }
+                    if chunked {
+                        let _ = socket.write_all(b"0\r\n\r\n");
+                    }
+                });
+                let http = super::HttpClient::new(&NetworkSettings::default()).unwrap();
+                let result = http
+                    .post_xml(&format!("http://{address}/xml"), String::new())
+                    .await;
+                server.join().unwrap();
+                if size == 1024 * 1024 {
+                    assert_eq!(result.unwrap().len(), size);
+                } else {
+                    assert!(matches!(result, Err(super::ServiceError::ResponseTooLarge)));
+                }
+            }
+        }
+        let url = serve_response(None, b"\xff");
+        let http = super::HttpClient::new(&NetworkSettings::default()).unwrap();
+        assert!(http.post_xml(&url, String::new()).await.is_err());
+    }
+
+    #[tokio::test]
+    async fn xml_post_preserves_cancellation_and_resolution_deadline() {
+        use std::sync::{Arc, atomic::AtomicBool};
+        let http = super::HttpClient::new(&NetworkSettings::default())
+            .unwrap()
+            .with_operation(Arc::new(AtomicBool::new(true)));
+        assert!(matches!(
+            http.post_xml("http://127.0.0.1:1/xml", String::new()).await,
+            Err(super::ServiceError::Cancelled)
+        ));
+        let mut http = super::HttpClient::new(&NetworkSettings::default()).unwrap();
+        http.resolution_deadline = Some(tokio::time::Instant::now());
+        assert!(matches!(
+            http.post_xml("http://127.0.0.1:1/xml", String::new()).await,
+            Err(super::ServiceError::ResolutionTimedOut)
+        ));
+    }
+
+    #[tokio::test]
+    async fn xml_body_stall_preserves_shared_deadline_and_cancel_without_fallback_io() {
+        for cancel in [false, true] {
+            let (listener, address) =
+                crate::services::download::test_server::TestListener::bind().unwrap();
+            let signal = std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false));
+            let server_signal = signal.clone();
+            let task = thread::spawn(move || {
+                let mut socket = listener.accept().unwrap();
+                let mut request = [0; 4096];
+                assert!(socket.read(&mut request).unwrap() > 0);
+                socket
+                    .write_all(b"HTTP/1.1 200 OK\r\nContent-Length: 100\r\n\r\n<response")
+                    .unwrap();
+                if cancel {
+                    server_signal.store(true, std::sync::atomic::Ordering::Relaxed);
+                }
+                thread::sleep(Duration::from_millis(180));
+            });
+            let mut http = super::HttpClient::new(&NetworkSettings::default())
+                .unwrap()
+                .with_operation(signal);
+            http.resolution_deadline =
+                Some(tokio::time::Instant::now() + Duration::from_millis(100));
+            let error = http
+                .post_xml(&format!("http://{address}/xml"), String::new())
+                .await
+                .unwrap_err();
+            assert!(if cancel {
+                matches!(error, super::ServiceError::Cancelled)
+            } else {
+                matches!(error, super::ServiceError::ResolutionTimedOut)
+            });
+            let error = crate::providers::ProviderResolver::new(http)
+                .resolve(
+                    crate::domain::target::TargetId::Brave,
+                    crate::domain::release::ReleaseChannel::Stable,
+                    crate::domain::release::CpuBuild::X64,
+                )
+                .await
+                .unwrap_err();
+            assert!(if cancel {
+                matches!(
+                    error,
+                    crate::providers::ProviderError::Service(super::ServiceError::Cancelled)
+                )
+            } else {
+                matches!(
+                    error,
+                    crate::providers::ProviderError::Service(
+                        super::ServiceError::ResolutionTimedOut
+                    )
+                )
+            });
+            task.join().unwrap();
         }
     }
 

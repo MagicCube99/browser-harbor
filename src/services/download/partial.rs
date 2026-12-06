@@ -392,6 +392,35 @@ mod tests {
     }
 
     #[test]
+    fn brave_cdns_share_exe_prefix_but_zip_never_does() {
+        let dir = tempfile::tempdir().unwrap();
+        let mut exe = artifact();
+        exe.file_name = "brave_installer-x64.exe".into();
+        exe.format = crate::domain::release::ArchiveFormat::SevenZip;
+        exe.urls = vec!["https://updates-cdn.bravesoftware.com/build/package.exe".into()];
+        let mut partial = PartialDownload::open(dir.path(), &exe).unwrap();
+        partial.file.write_all(b"prefix").unwrap();
+        let exe_path = partial.path.clone();
+        partial.close(false);
+        exe.urls = vec!["https://updates-cdn-alt.brave.com/build/package.exe".into()];
+        let same = PartialDownload::open(dir.path(), &exe).unwrap();
+        assert_eq!(same.path, exe_path);
+        assert_eq!(same.len().unwrap(), 6);
+        same.close(false);
+        let mut zip = artifact();
+        zip.file_name = "brave-v1.100.62-win32-x64.zip".into();
+        zip.integrity = Some(Integrity::Sha256("b".repeat(64)));
+        let other = PartialDownload::open(dir.path(), &zip).unwrap();
+        assert_ne!(other.path, exe_path);
+        assert_eq!(other.len().unwrap(), 0);
+        other.close(false);
+        let resumed = PartialDownload::open(dir.path(), &exe).unwrap();
+        assert_eq!(resumed.path, exe_path);
+        assert_eq!(resumed.len().unwrap(), 6);
+        resumed.close(false);
+    }
+
+    #[test]
     fn an_unowned_partial_and_a_tampered_owner_record_are_never_overwritten() {
         let dir = tempfile::tempdir().unwrap();
         let artifact = artifact();

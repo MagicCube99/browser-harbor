@@ -11,6 +11,33 @@ use browser_harbor::{
 use tempfile::tempdir;
 
 #[test]
+fn brave_online_provider_does_not_enter_persisted_configuration() {
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("BrowserHarbor.json");
+    let mut settings = Settings {
+        selected_browser: TargetId::Brave,
+        ..Settings::default()
+    };
+    settings
+        .targets
+        .get_mut(&TargetId::Brave)
+        .unwrap()
+        .installed_version = Some("1.100.62".into());
+    let store = ConfigStore::new(path.clone());
+    store.save(&settings).unwrap();
+    let saved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    let brave = saved["targets"]["brave"].as_object().unwrap();
+    for field in ["provider", "release", "artifact", "cachedRelease"] {
+        assert!(!brave.contains_key(field));
+    }
+    assert_eq!(saved["schemaVersion"], CURRENT_SCHEMA_VERSION);
+    let loaded = store.load().unwrap();
+    store.save(&loaded).unwrap();
+    let resaved: serde_json::Value = serde_json::from_slice(&fs::read(&path).unwrap()).unwrap();
+    assert_eq!(resaved, saved);
+}
+
+#[test]
 fn legacy_config_compacts_then_persists_a_target_switch() {
     let directory = tempdir().unwrap();
     let path = directory.path().join("BrowserHarbor.json");

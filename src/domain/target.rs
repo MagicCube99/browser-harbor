@@ -90,7 +90,7 @@ const TARGET_SPECS: [TargetSpec; 14] = [
         display_name: "Brave",
         family: BrowserFamily::Chromium,
         support_level: SupportLevel::Experimental,
-        provider: ProviderKind::GitHubRelease,
+        provider: ProviderKind::BraveOmaha,
         runtime: RuntimeKind::ChromePlusFull,
         default_channel: ReleaseChannel::Stable,
         channels: BETA,
@@ -108,7 +108,7 @@ const TARGET_SPECS: [TargetSpec; 14] = [
         executable_candidates: &["brave.exe", "chrome.exe"],
         preserved_program_files: CHROME_PLUS_FILES,
         display_beta: false,
-        upstream_url: "https://github.com/brave/brave-browser/releases",
+        upstream_url: "https://brave.com/download/",
     },
     TargetSpec {
         target: TargetId::Catsxp,

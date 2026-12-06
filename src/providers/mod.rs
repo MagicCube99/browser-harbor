@@ -1,8 +1,55 @@
 //! Official release metadata adapters.
 
+mod brave;
 mod github;
 mod official;
+#[cfg(test)]
+mod tests;
 mod website;
+
+async fn resolve_brave(
+    http: &HttpClient,
+    channel: ReleaseChannel,
+    cpu: CpuBuild,
+    omaha_url: &str,
+    github_url: &str,
+) -> Result<ReleaseDescriptor, ProviderError> {
+    if !matches!(channel, ReleaseChannel::Stable | ReleaseChannel::Beta) || cpu != CpuBuild::X64 {
+        return Err(ProviderError::UnsupportedSelection);
+    }
+    match brave::resolve_at(http, channel, cpu, omaha_url)
+        .await
+        .and_then(verified_brave)
+    {
+        Ok(descriptor) => Ok(descriptor),
+        Err(error) if error.stops_resolution() => Err(error),
+        Err(_) => verified_brave(
+            github::resolve_at(http, TargetId::Brave, channel, cpu, github_url).await?,
+        ),
+    }
+}
+
+fn verified_brave(descriptor: ReleaseDescriptor) -> Result<ReleaseDescriptor, ProviderError> {
+    descriptor
+        .validate()
+        .map_err(ProviderError::InvalidDescriptor)?;
+    if descriptor
+        .artifact
+        .integrity
+        .as_ref()
+        .is_none_or(|integrity| {
+            !integrity
+                .value()
+                .bytes()
+                .all(|byte| byte.is_ascii_hexdigit())
+        })
+    {
+        return Err(ProviderError::InvalidDescriptor(
+            "Brave artifact has no trusted digest".into(),
+        ));
+    }
+    Ok(descriptor)
+}
 
 use thiserror::Error;
 
@@ -28,6 +75,16 @@ pub enum ProviderError {
     InvalidDescriptor(String),
 }
 
+impl ProviderError {
+    pub(crate) fn stops_resolution(&self) -> bool {
+        matches!(
+            self,
+            Self::Service(ServiceError::Cancelled | ServiceError::ResolutionTimedOut)
+                | Self::UnsupportedSelection
+        )
+    }
+}
+
 pub struct ProviderResolver {
     http: HttpClient,
 }
@@ -35,6 +92,27 @@ pub struct ProviderResolver {
 impl ProviderResolver {
     pub fn new(http: HttpClient) -> Self {
         Self { http }
+    }
+
+    pub async fn resolve_legacy_metadata(
+        &self,
+        target: TargetId,
+        channel: ReleaseChannel,
+        cpu_build: CpuBuild,
+    ) -> Result<ReleaseDescriptor, ProviderError> {
+        if target != TargetId::Brave {
+            return self.resolve(target, channel, cpu_build).await;
+        }
+        if !target.spec().channels.contains(&channel)
+            || !target.spec().cpu_builds.contains(&cpu_build)
+        {
+            return Err(ProviderError::UnsupportedSelection);
+        }
+        let descriptor = github::resolve(&self.http, target, channel, cpu_build).await?;
+        descriptor
+            .validate()
+            .map_err(ProviderError::InvalidDescriptor)?;
+        Ok(descriptor)
     }
 
     pub async fn resolve(
@@ -50,6 +128,16 @@ impl ProviderResolver {
         let descriptor = match spec.provider {
             ProviderKind::ChromeOmaha => {
                 official::resolve_chrome(&self.http, channel, cpu_build).await?
+            }
+            ProviderKind::BraveOmaha => {
+                resolve_brave(
+                    &self.http,
+                    channel,
+                    cpu_build,
+                    brave::UPDATE_URL,
+                    "https://api.github.com/repos/brave/brave-browser/releases?per_page=50",
+                )
+                .await?
             }
             ProviderKind::Mozilla => {
                 official::resolve_firefox(&self.http, channel, cpu_build).await?

@@ -221,6 +221,10 @@ fn configure_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
+fn download_diagnostics_dir(config_path: &Path) -> Option<PathBuf> {
+    config_path.parent().map(|directory| directory.join("logs"))
+}
+
 fn load_first_font(font_dir: &std::path::Path, names: &[&str]) -> Option<Vec<u8>> {
     names
         .iter()
@@ -299,6 +303,7 @@ pub struct BrowserHarborApp {
     status_message: Option<String>,
     latest_versions: BTreeMap<(TargetId, ReleaseChannel, CpuBuild), UpstreamCheck>,
     checked_releases: BTreeMap<(TargetId, ReleaseChannel, CpuBuild), CachedReleaseMetadata>,
+    checked_sources: BTreeMap<(TargetId, ReleaseChannel, CpuBuild), (ProviderKind, String)>,
     auto_checked_keys: BTreeSet<(TargetId, ReleaseChannel, CpuBuild)>,
     auto_check_enabled: bool,
     chrome_plus_latest: BTreeMap<TargetId, String>,
@@ -401,6 +406,7 @@ impl BrowserHarborApp {
             status_message: None,
             latest_versions: BTreeMap::new(),
             checked_releases: BTreeMap::new(),
+            checked_sources: BTreeMap::new(),
             auto_checked_keys: BTreeSet::new(),
             auto_check_enabled: !cfg!(test),
             chrome_plus_latest: BTreeMap::new(),
@@ -918,6 +924,8 @@ impl BrowserHarborApp {
     ) {
         let key = (target, check.channel, check.cpu_build);
         self.latest_versions.insert(key, check.clone());
+        self.checked_sources
+            .insert(key, (release.provider, release.source.clone()));
         self.checked_releases.insert(
             key,
             CachedReleaseMetadata {
@@ -1162,10 +1170,12 @@ impl BrowserHarborApp {
         if mode == OperationMode::Check {
             let key = (target, config.channel, config.cpu_build);
             self.latest_versions.remove(&key);
+            self.checked_sources.remove(&key);
             self.checked_releases.remove(&key);
         }
         self.status_message = None;
         self.operation_phase = Some(OperationPhase::Preparing);
+        let diagnostics_dir = download_diagnostics_dir(self.state.config_path());
         self.operation = Some(start_operation(StartOperationRequest {
             channel_change_confirmed,
             target,
@@ -1179,6 +1189,7 @@ impl BrowserHarborApp {
             cached_release,
             allow_local_package: self.state.draft().show_local_package,
             allow_signed_metadata_cache: self.state.draft().use_signed_metadata_cache,
+            diagnostics_dir,
         }));
     }
 
@@ -1367,6 +1378,7 @@ impl BrowserHarborApp {
                 }
                 OperationPhase::MetadataRefreshed { generated_at } => {
                     self.latest_versions.clear();
+                    self.checked_sources.clear();
                     self.checked_releases.clear();
                     self.auto_checked_keys.clear();
                     self.status_message = Some(format!(
@@ -1674,10 +1686,23 @@ impl BrowserHarborApp {
             palette.muted
         };
 
+        // Source attribution has the lifetime of the displayed check, not the
+        // shorter download-reuse cache (which installation also invalidates).
+        let checked_source = self
+            .checked_sources
+            .get(&(target, config.channel, config.cpu_build));
+        let source_provider = checked_source.map_or(spec.provider, |(provider, _)| *provider);
+        let source_url = checked_source.map_or(spec.upstream_url, |(provider, source)| {
+            if *provider == ProviderKind::BraveOmaha {
+                spec.upstream_url
+            } else {
+                source.as_str()
+            }
+        });
         let mut changed = section(ui, "浏览器程序", |ui| {
             let release_hint = format!(
                 "更新来源：{}；{}；Chrome++：{}",
-                localized(provider_label(spec.provider)),
+                localized(provider_label(source_provider)),
                 localized(if spec.display_beta {
                     "BETA，用户确认后安装"
                 } else {
@@ -1750,12 +1775,12 @@ impl BrowserHarborApp {
                 ui.add_space(10.0);
 
                 ui.localized_label(RichText::new("来源").color(palette.muted));
-                ui.hyperlink_to(localized(provider_label(spec.provider)), spec.upstream_url)
+                ui.hyperlink_to(localized(provider_label(source_provider)), source_url)
                     .on_hover_text(format!(
                         "{}\n{}\n{}",
                         release_hint,
                         localized("打开上游发布或官网页面"),
-                        spec.upstream_url,
+                        source_url,
                     ));
             });
             ui.add_space(3.0);
@@ -2981,6 +3006,7 @@ fn installed_channel_label(
 fn provider_label(provider: ProviderKind) -> &'static str {
     match provider {
         ProviderKind::ChromeOmaha => "Google Omaha",
+        ProviderKind::BraveOmaha => "Brave Omaha",
         ProviderKind::Mozilla => "Mozilla 官方",
         ProviderKind::GitHubRelease => "GitHub Release",
         ProviderKind::LibreWolf => "LibreWolf 官方",
