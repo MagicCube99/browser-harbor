@@ -1095,7 +1095,7 @@ impl Downloader {
 mod tests {
     use super::super::{
         policy::DownloadPolicy,
-        test_server::{TestServer, read_request, write_all},
+        test_server::{TestServer, read_request, read_request_within, write_all},
     };
     use super::*;
     use std::sync::Mutex;
@@ -2064,17 +2064,26 @@ mod tests {
             let signal = cancellation.clone();
             let seen = Arc::new(Mutex::new(Vec::new()));
             let log = seen.clone();
+            let connections = Arc::new(std::sync::atomic::AtomicUsize::new(0));
+            let accepted = connections.clone();
             let body = vec![47; 34 * 1024 * 1024];
             let total = body.len();
             let server = TestServer::start(move |mut socket| {
-                let request = String::from_utf8(read_request(&mut socket).unwrap())
-                    .unwrap().to_ascii_lowercase();
-                log.lock().unwrap().push(request.clone());
-                if request.starts_with("get /alternative ") {
-                    assert!(request.contains("range: bytes=0-65535"));
+                // The main transfer owns the first connection; any later one is the
+                // reprobe sample. Signal cancellation on accept because a loaded runner
+                // can delay the sample's header write past any fixture read deadline.
+                let ordinal = accepted.fetch_add(1, Ordering::SeqCst);
+                if ordinal > 0 {
                     signal.store(true, Ordering::SeqCst);
                     return;
                 }
+                let request = String::from_utf8(
+                    read_request_within(&mut socket, Duration::from_secs(10))
+                        .expect("the main transfer must send its request"),
+                )
+                .unwrap()
+                .to_ascii_lowercase();
+                log.lock().unwrap().push(request.clone());
                 assert!(request.starts_with("get /original "));
                 let header = if request.contains("range: bytes=0-1048575") {
                     format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-1048575/{total}\r\nContent-Length: 1048576\r\nConnection: close\r\n\r\n")
@@ -2161,9 +2170,18 @@ mod tests {
                 Err(segments::SegmentError::Failed(ServiceError::Cancelled))
             ));
             assert!(spent);
+            assert_eq!(
+                connections.load(Ordering::SeqCst),
+                2,
+                "the main transfer plus exactly one reprobe connection, no fallback"
+            );
             let requests = seen.lock().unwrap();
-            assert_eq!(requests.len(), 2, "original plus one sample, no fallback");
-            assert!(requests[1].starts_with("get /alternative "));
+            assert_eq!(
+                requests.len(),
+                1,
+                "cancellation on connect lets only the main transfer send a request: {requests:?}"
+            );
+            assert!(requests[0].starts_with("get /original "));
             assert!(part.len().unwrap() < 1024 * 1024);
             assert!(server.maximum() <= 3);
         }

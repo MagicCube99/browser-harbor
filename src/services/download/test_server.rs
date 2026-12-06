@@ -49,7 +49,14 @@ impl TestListener {
 }
 
 pub(crate) fn read_request(socket: &mut TcpStream) -> io::Result<Vec<u8>> {
-    let deadline = Instant::now() + FIXTURE_TIMEOUT;
+    read_request_within(socket, FIXTURE_TIMEOUT)
+}
+
+pub(crate) fn read_request_within(
+    socket: &mut TcpStream,
+    timeout: Duration,
+) -> io::Result<Vec<u8>> {
+    let deadline = Instant::now() + timeout;
     let mut request = Vec::new();
     let mut buffer = [0; 1024];
     loop {
