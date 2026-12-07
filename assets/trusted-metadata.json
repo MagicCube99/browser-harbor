@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796601886,
+  "generatedAt": 1796649734,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.102.62",
+      "version": "1.102.63",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.102.62-win32-x64.zip",
+        "fileName": "brave-v1.102.63-win32-x64.zip",
         "format": "zip",
-        "size": 265210448,
+        "size": 265210517,
         "integrity": {
           "algorithm": "sha256",
-          "value": "2ffa12fee2e6438ed8a4d7cfefa18060438e689f88d79f8eaaac55963ffedf3c"
+          "value": "78da7206678d5d4cc2b95aba18bea6b8a960f6f3383d84572a3d4d46bee59960"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.102.62/brave-v1.102.62-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.102.63/brave-v1.102.63-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.62",
-      "publishedAt": "2026-12-04T05:12:58Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.63",
+      "publishedAt": "2026-12-07T05:12:11Z"
     },
     {
       "target": "catsxp",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.3.2",
+      "version": "159.6.12.3.3",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_159_6_12_3_2.zip",
+        "fileName": "portable_x64_beta_159_6_12_3_3.zip",
         "format": "zip",
-        "size": 243456145,
+        "size": 243471314,
         "integrity": {
           "algorithm": "sha256",
-          "value": "c52c1f354c1d0425e14b5a646ef476029637c841e27026d28ac436f73085b5c0"
+          "value": "b6821ad18924dc9bdaed34fc7b993f9cb1c51a8d62e05c376c86614a531bfc46"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_3_2.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_3_3.zip"
         ],
         "signatureUrl": null
       },
