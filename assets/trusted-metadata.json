@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796709912,
+  "generatedAt": 1796739962,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.102.63",
+      "version": "1.102.64",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.102.63-win32-x64.zip",
+        "fileName": "brave-v1.102.64-win32-x64.zip",
         "format": "zip",
-        "size": 265210517,
+        "size": 265211159,
         "integrity": {
           "algorithm": "sha256",
-          "value": "78da7206678d5d4cc2b95aba18bea6b8a960f6f3383d84572a3d4d46bee59960"
+          "value": "aa701de4ca6a62581f62286902188747f26a7063465510d590c92c311c1b91b5"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.102.63/brave-v1.102.63-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.102.64/brave-v1.102.64-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.63",
-      "publishedAt": "2026-12-07T05:12:11Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.64",
+      "publishedAt": "2026-12-08T05:10:38Z"
     },
     {
       "target": "catsxp",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.3.4",
+      "version": "159.6.12.3.5",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_159_6_12_3_4.zip",
+        "fileName": "portable_x64_beta_159_6_12_3_5.zip",
         "format": "zip",
-        "size": 243471427,
+        "size": 244743240,
         "integrity": {
           "algorithm": "sha256",
-          "value": "469ff782047e60cdd01dd5dba42872be23f1069d112ac42032539f97668ad711"
+          "value": "931b36d96f3785bfbfb94b18d3058eb4b22c07b3521ebb0aa227d8178b16fbd3"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_3_4.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_3_5.zip"
         ],
         "signatureUrl": null
       },
@@ -160,50 +160,50 @@
     },
     {
       "target": "firefox",
-      "version": "161.0.1",
+      "version": "162.0",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "mozilla",
       "artifact": {
-        "fileName": "Firefox Setup 161.0.1.exe",
+        "fileName": "Firefox Setup 162.0.exe",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "08f091f1e6ca7329022871272cb93605425659c1380e00263075d7034f29c5af"
+          "value": "a0097ba41295b40262091f24d66aec075d34d16983543edd02814a2ccf06a52e"
         },
         "urls": [
-          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/161.0.1/win64/zh-CN/Firefox%20Setup%20161.0.1.exe"
+          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0/win64/zh-CN/Firefox%20Setup%20162.0.exe"
         ],
         "signatureUrl": null
       },
       "placement": "app",
       "innerArchive": null,
-      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/161.0.1/SHA256SUMS",
+      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0/SHA256SUMS",
       "publishedAt": null
     },
     {
       "target": "firefox",
-      "version": "153.8.0esr",
+      "version": "153.9.0esr",
       "channel": "esr",
       "cpuBuild": "x64",
       "provider": "mozilla",
       "artifact": {
-        "fileName": "Firefox Setup 153.8.0esr.exe",
+        "fileName": "Firefox Setup 153.9.0esr.exe",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "448d01dc711aa758989aa7af75be67d26ca8146639f76214595bfe3266d5d6c9"
+          "value": "ef247943407d1d4abaaff6b8a08860ac61a81766b6f14ef8eb189ccdb2588561"
         },
         "urls": [
-          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/153.8.0esr/win64/zh-CN/Firefox%20Setup%20153.8.0esr.exe"
+          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/153.9.0esr/win64/zh-CN/Firefox%20Setup%20153.9.0esr.exe"
         ],
         "signatureUrl": null
       },
       "placement": "app",
       "innerArchive": null,
-      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/153.8.0esr/SHA256SUMS",
+      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/153.9.0esr/SHA256SUMS",
       "publishedAt": null
     },
     {
