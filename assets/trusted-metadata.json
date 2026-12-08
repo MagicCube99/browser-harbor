@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796699679,
+  "generatedAt": 1796709912,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -352,20 +352,20 @@
     },
     {
       "target": "sky_kakapo",
-      "version": "161.0.1",
+      "version": "162.0",
       "channel": "stable",
       "cpuBuild": "sse3",
       "provider": "sky_kakapo",
       "artifact": {
-        "fileName": "skykakapo-161.0.1-2026120121.en-US.win64-sse3-cspgo.7z",
+        "fileName": "skykakapo-162.0-2026120719.en-US.win64-sse3-cspgo.7z",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "85dc617053677b26842fc951daad81b86f6966a7e9b2ff56dc8f65f50d33b225"
+          "value": "87acdc00f6b22f90efbc9f0f84063187ee8222fcc953d695672874fef745f974"
         },
         "urls": [
-          "https://sourceforge.net/projects/skykakapo/files/161.0.1/skykakapo-161.0.1-2026120121.en-US.win64-sse3-cspgo.7z/download"
+          "https://sourceforge.net/projects/skykakapo/files/162.0/skykakapo-162.0-2026120719.en-US.win64-sse3-cspgo.7z/download"
         ],
         "signatureUrl": null
       },
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.1.4087.61",
+      "version": "8.3.4191.45",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.1.4087.61.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
         "format": "sevenzip",
-        "size": 146559912,
+        "size": 160154352,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5f897427cb9caee96751b8b4a08eefb83898008fb5d9ad7e5d1323a1b4b55179"
+          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.1.4087.61.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
         ],
         "signatureUrl": null
       },
