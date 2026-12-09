@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796787305,
+  "generatedAt": 1796820509,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.102.64",
+      "version": "1.102.65",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.102.64-win32-x64.zip",
+        "fileName": "brave-v1.102.65-win32-x64.zip",
         "format": "zip",
-        "size": 265211159,
+        "size": 265210962,
         "integrity": {
           "algorithm": "sha256",
-          "value": "aa701de4ca6a62581f62286902188747f26a7063465510d590c92c311c1b91b5"
+          "value": "362a2429cb026e68e7f037563aa1d99ff9a3c6bb64717f0dfb70c1c1d5f6b242"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.102.64/brave-v1.102.64-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.102.65/brave-v1.102.65-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.64",
-      "publishedAt": "2026-12-08T05:10:38Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.65",
+      "publishedAt": "2026-12-09T05:12:40Z"
     },
     {
       "target": "catsxp",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.3.6",
+      "version": "159.6.12.3.7",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_159_6_12_3_6.zip",
+        "fileName": "portable_x64_beta_159_6_12_3_7.zip",
         "format": "zip",
-        "size": 244738802,
+        "size": 244501491,
         "integrity": {
           "algorithm": "sha256",
-          "value": "2cf8e7f697393525d2366fb9b65d174b657e5a8b25e521f6e948208a93563cc4"
+          "value": "4d0c88c876d7d7fb8b402558ba06bffeac44497a846f09b028898578433865a1"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_3_6.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_3_7.zip"
         ],
         "signatureUrl": null
       },
@@ -232,27 +232,27 @@
     },
     {
       "target": "floorp",
-      "version": "12.21.4",
+      "version": "12.21.5",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
         "fileName": "floorp-windows-x86_64.portable.7z",
         "format": "sevenzip",
-        "size": 124949884,
+        "size": 126151330,
         "integrity": {
           "algorithm": "sha256",
-          "value": "6ab79a788213ce79a7de3208909d46e1aa1e3bcb9c61812d6c82f517490ebc61"
+          "value": "14c0e3d84a1ecea921b6c7531e3800f011cfaf39cdf3700a82674344f62ac4f8"
         },
         "urls": [
-          "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/download/v12.21.4/floorp-windows-x86_64.portable.7z"
+          "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/download/v12.21.5/floorp-windows-x86_64.portable.7z"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/tag/v12.21.4",
-      "publishedAt": "2026-12-01T23:42:32Z"
+      "source": "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/tag/v12.21.5",
+      "publishedAt": "2026-12-09T06:35:45Z"
     },
     {
       "target": "helium",
@@ -328,27 +328,27 @@
     },
     {
       "target": "libre_wolf",
-      "version": "161.0.1",
+      "version": "162.0",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "libre_wolf",
       "artifact": {
-        "fileName": "librewolf-161.0.1-1-windows-x86_64-portable.zip",
+        "fileName": "librewolf-162.0-1-windows-x86_64-portable.zip",
         "format": "zip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "ce829b951a0852af7f8697944ab3180b184309822c7c6dde3359463bb0d8a845"
+          "value": "d0023decbeeec9fa594f73a6ddbf396f5c2f66a07ffb42c3dfe8e5edb0a215f4"
         },
         "urls": [
-          "https://dl.librewolf.net/librewolf/161.0.1-1/librewolf-161.0.1-1-windows-x86_64-portable.zip"
+          "https://dl.librewolf.net/librewolf/162.0-1/librewolf-162.0-1-windows-x86_64-portable.zip"
         ],
-        "signatureUrl": "https://dl.librewolf.net/librewolf/161.0.1-1/librewolf-161.0.1-1-windows-x86_64-portable.zip.sig"
+        "signatureUrl": "https://dl.librewolf.net/librewolf/162.0-1/librewolf-162.0-1-windows-x86_64-portable.zip.sig"
       },
       "placement": "native_package",
       "innerArchive": null,
       "source": "https://librewolf.dev/api/v1/repos/librewolf/bsys6/releases?limit=1",
-      "publishedAt": "2026-12-02T23:28:02Z"
+      "publishedAt": "2026-12-09T11:46:55Z"
     },
     {
       "target": "sky_kakapo",
