@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796887953,
+  "generatedAt": 1796929252,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.55",
+      "version": "8.3.4191.52",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.55.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.52.x64.exe",
         "format": "sevenzip",
-        "size": 160093608,
+        "size": 160177064,
         "integrity": {
           "algorithm": "sha256",
-          "value": "a313cf3e2e53b8452a1178f8f47f96d9017fe9f0a6dd4a22283071272f351541"
+          "value": "1569743dfbaeccbf968767e661c4899e7e6c3dfb383295a69b8ec7d33f98a77d"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.55.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.52.x64.exe"
         ],
         "signatureUrl": null
       },
@@ -568,27 +568,27 @@
     },
     {
       "target": "zen",
-      "version": "1.25.1b",
+      "version": "1.26b",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
         "fileName": "zen.installer.exe",
         "format": "sevenzip",
-        "size": 119897824,
+        "size": 121201008,
         "integrity": {
           "algorithm": "sha256",
-          "value": "ac226b7cf93a8bd4fe428b478a30ef3bdf0885c441fe70f46a3641d3e490476a"
+          "value": "e56c9805ceacc0758cc9640b12ec93f8adfc75db82c7c8f918af773677418846"
         },
         "urls": [
-          "https://github.com/zen-browser/desktop/releases/download/1.25.1b/zen.installer.exe"
+          "https://github.com/zen-browser/desktop/releases/download/1.26b/zen.installer.exe"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/zen-browser/desktop/releases/tag/1.25.1b",
-      "publishedAt": "2026-12-05T10:53:24Z"
+      "source": "https://github.com/zen-browser/desktop/releases/tag/1.26b",
+      "publishedAt": "2026-12-10T13:19:53Z"
     }
   ],
   "chromePlus": {
