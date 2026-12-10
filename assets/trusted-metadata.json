@@ -1,31 +1,31 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796820509,
+  "generatedAt": 1796874448,
   "expiresAt": 253402300799,
   "releases": [
     {
       "target": "brave",
-      "version": "1.100.62",
+      "version": "1.101.63",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.100.62-win32-x64.zip",
+        "fileName": "brave-v1.101.63-win32-x64.zip",
         "format": "zip",
-        "size": 260491273,
+        "size": 263967914,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5d7502e7497f2daeff4d33acd935ed9bd51aaca183acf95a2e185fde37191114"
+          "value": "55bb94b9230092714b6db6f211a4a2acc836e3f0b6789cd858b9012db0291fe7"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.100.62/brave-v1.100.62-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.101.63/brave-v1.101.63-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.100.62",
-      "publishedAt": "2026-12-02T11:12:42Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.101.63",
+      "publishedAt": "2026-12-08T04:54:54Z"
     },
     {
       "target": "brave",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.3.7",
+      "version": "159.6.12.3.8",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_159_6_12_3_7.zip",
+        "fileName": "portable_x64_beta_159_6_12_3_8.zip",
         "format": "zip",
-        "size": 244501491,
+        "size": 244500326,
         "integrity": {
           "algorithm": "sha256",
-          "value": "4d0c88c876d7d7fb8b402558ba06bffeac44497a846f09b028898578433865a1"
+          "value": "7bbb15a5ac9b5872fd2b60b824dbdfc37b31d2c102b953d15e12ab98a1e0d65c"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_3_7.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_3_8.zip"
         ],
         "signatureUrl": null
       },
@@ -131,25 +131,25 @@
     },
     {
       "target": "chrome",
-      "version": "160.0.8195.7",
+      "version": "160.0.8195.19",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "chrome_omaha",
       "artifact": {
-        "fileName": "160.0.8195.7_chrome_installer_uncompressed.exe",
+        "fileName": "160.0.8195.19_chrome_installer_uncompressed.exe",
         "format": "sevenzip",
-        "size": 770753448,
+        "size": 782144936,
         "integrity": {
           "algorithm": "sha256",
-          "value": "568109f3583f24afa72e19492bc278a98b33664843df2433a22ba267a141a0af"
+          "value": "280ebaaa1b4b73d92ddf6cd4020c694fcbcbb4b0674c44293cb1495f53649a1b"
         },
         "urls": [
-          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
-          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
-          "https://dl.google.com/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
-          "https://dl.google.com/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
-          "https://www.google.com/dl/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe",
-          "https://www.google.com/dl/release2/chrome/htrwogh56phvm7h6hgwfts7zxm_160.0.8195.7/160.0.8195.7_chrome_installer_uncompressed.exe"
+          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/d4wx7zgldfzqlp2zgsqlj5224m_160.0.8195.19/160.0.8195.19_chrome_installer_uncompressed.exe",
+          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/d4wx7zgldfzqlp2zgsqlj5224m_160.0.8195.19/160.0.8195.19_chrome_installer_uncompressed.exe",
+          "https://dl.google.com/release2/chrome/d4wx7zgldfzqlp2zgsqlj5224m_160.0.8195.19/160.0.8195.19_chrome_installer_uncompressed.exe",
+          "https://dl.google.com/release2/chrome/d4wx7zgldfzqlp2zgsqlj5224m_160.0.8195.19/160.0.8195.19_chrome_installer_uncompressed.exe",
+          "https://www.google.com/dl/release2/chrome/d4wx7zgldfzqlp2zgsqlj5224m_160.0.8195.19/160.0.8195.19_chrome_installer_uncompressed.exe",
+          "https://www.google.com/dl/release2/chrome/d4wx7zgldfzqlp2zgsqlj5224m_160.0.8195.19/160.0.8195.19_chrome_installer_uncompressed.exe"
         ],
         "signatureUrl": null
       },
@@ -208,26 +208,26 @@
     },
     {
       "target": "firefox",
-      "version": "163.0b1",
+      "version": "163.0b2",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "mozilla",
       "artifact": {
-        "fileName": "Firefox Setup 163.0b1.exe",
+        "fileName": "Firefox Setup 163.0b2.exe",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "e9544acffc3df4a71c629869f1881736e57df15f185816aae5e78390fec41040"
+          "value": "9d807b532d40ab4f6b6df79c6e97e3ac1f12de27c706da1d5d72419953ef871b"
         },
         "urls": [
-          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b1/win64/zh-CN/Firefox%20Setup%20163.0b1.exe"
+          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b2/win64/zh-CN/Firefox%20Setup%20163.0b2.exe"
         ],
         "signatureUrl": null
       },
       "placement": "app",
       "innerArchive": null,
-      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b1/SHA256SUMS",
+      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b2/SHA256SUMS",
       "publishedAt": null
     },
     {
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.1.4087.61",
+      "version": "8.3.4191.55",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.1.4087.61.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.55.x64.exe",
         "format": "sevenzip",
-        "size": 146559912,
+        "size": 160093608,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5f897427cb9caee96751b8b4a08eefb83898008fb5d9ad7e5d1323a1b4b55179"
+          "value": "a313cf3e2e53b8452a1178f8f47f96d9017fe9f0a6dd4a22283071272f351541"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.1.4087.61.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.55.x64.exe"
         ],
         "signatureUrl": null
       },
