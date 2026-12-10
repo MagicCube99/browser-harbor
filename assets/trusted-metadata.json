@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796874448,
+  "generatedAt": 1796887953,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,45 +29,45 @@
     },
     {
       "target": "brave",
-      "version": "1.102.65",
+      "version": "1.102.66",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.102.65-win32-x64.zip",
+        "fileName": "brave-v1.102.66-win32-x64.zip",
         "format": "zip",
-        "size": 265210962,
+        "size": 265212870,
         "integrity": {
           "algorithm": "sha256",
-          "value": "362a2429cb026e68e7f037563aa1d99ff9a3c6bb64717f0dfb70c1c1d5f6b242"
+          "value": "115d33002f5a128deb6b712e40042cabe1d1e82509e8ffddd245038cf81aff85"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.102.65/brave-v1.102.65-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.102.66/brave-v1.102.66-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.65",
-      "publishedAt": "2026-12-09T05:12:40Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.66",
+      "publishedAt": "2026-12-10T05:13:15Z"
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.2",
+      "version": "159.6.12.3",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_release_159_6_12_2.zip",
+        "fileName": "portable_x64_release_159_6_12_3.zip",
         "format": "zip",
-        "size": 243497141,
+        "size": 244500326,
         "integrity": {
           "algorithm": "sha256",
-          "value": "d071272e6e9508b586a2b24b9d43d412e2674755c69914685b0797da7587425d"
+          "value": "9a45594deaa5b30a307d59d31409f32fd4f21fa36676efd5d4bd85eb3812f4fb"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_2.zip",
-          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_2.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_3.zip",
+          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_3.zip"
         ],
         "signatureUrl": null
       },
@@ -256,27 +256,27 @@
     },
     {
       "target": "helium",
-      "version": "0.22.7.1",
+      "version": "0.23.1.1",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "helium_0.22.7.1_x64-windows.zip",
+        "fileName": "helium_0.23.1.1_x64-windows.zip",
         "format": "zip",
-        "size": 205139183,
+        "size": 207179757,
         "integrity": {
           "algorithm": "sha256",
-          "value": "3e78fd83315fd12c8e65ff6860eaf0af6e6e470ad045de15e79037f19145b449"
+          "value": "40bca501eb5a79e9701b0bb6036fedbfbc7f6ba5d55b52cc2591d36ce64a395a"
         },
         "urls": [
-          "https://github.com/imputnet/helium-windows/releases/download/0.22.7.1/helium_0.22.7.1_x64-windows.zip"
+          "https://github.com/imputnet/helium-windows/releases/download/0.23.1.1/helium_0.23.1.1_x64-windows.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/imputnet/helium-windows/releases/tag/0.22.7.1",
-      "publishedAt": "2026-12-04T20:15:26Z"
+      "source": "https://github.com/imputnet/helium-windows/releases/tag/0.23.1.1",
+      "publishedAt": "2026-12-10T00:14:15Z"
     },
     {
       "target": "iceweasel",
