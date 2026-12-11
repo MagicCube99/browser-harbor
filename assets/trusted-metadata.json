@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1796929252,
+  "generatedAt": 1796980131,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.102.66",
+      "version": "1.102.67",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.102.66-win32-x64.zip",
+        "fileName": "brave-v1.102.67-win32-x64.zip",
         "format": "zip",
-        "size": 265212870,
+        "size": 265213404,
         "integrity": {
           "algorithm": "sha256",
-          "value": "115d33002f5a128deb6b712e40042cabe1d1e82509e8ffddd245038cf81aff85"
+          "value": "6d37212bfcedd6a191acf94d48753973cacc5753bf95a51ee0b728099eb657c3"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.102.66/brave-v1.102.66-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.102.67/brave-v1.102.67-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.66",
-      "publishedAt": "2026-12-10T05:13:15Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.67",
+      "publishedAt": "2026-12-11T05:11:14Z"
     },
     {
       "target": "catsxp",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.3.8",
+      "version": "160.6.12.4.1",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_159_6_12_3_8.zip",
+        "fileName": "portable_x64_beta_160_6_12_4_1.zip",
         "format": "zip",
-        "size": 244500326,
+        "size": 243892486,
         "integrity": {
           "algorithm": "sha256",
-          "value": "7bbb15a5ac9b5872fd2b60b824dbdfc37b31d2c102b953d15e12ab98a1e0d65c"
+          "value": "36d290f3076cc9031ecf81cc662e24a2fa831f777e4347aa92928154fb274aef"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_159_6_12_3_8.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_4_1.zip"
         ],
         "signatureUrl": null
       },
@@ -496,20 +496,20 @@
     },
     {
       "target": "turbo",
-      "version": "158.0.8127.91",
+      "version": "158.0.8127.94",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "turbo",
       "artifact": {
-        "fileName": "Turbo_158.0.8127.91_portable.7z",
+        "fileName": "Turbo_158.0.8127.94_portable.7z",
         "format": "sevenzip",
-        "size": 132440962,
+        "size": 132513646,
         "integrity": {
           "algorithm": "sha256",
-          "value": "6b477c3080ecddef989bf0509c3b36b2498d12c9f913432bf31864278f26d2ca"
+          "value": "745710067ae92a2361b3489ff8dbaccb6bcdaca2f38b25f21a9b1bb65cef9e2d"
         },
         "urls": [
-          "https://dl.tbrowser.cn/download/Turbo_158.0.8127.91_portable.7z"
+          "https://dl.tbrowser.cn/download/Turbo_158.0.8127.94_portable.7z"
         ],
         "signatureUrl": null
       },
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.52",
+      "version": "8.3.4191.45",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.52.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
         "format": "sevenzip",
-        "size": 160177064,
+        "size": 160154352,
         "integrity": {
           "algorithm": "sha256",
-          "value": "1569743dfbaeccbf968767e661c4899e7e6c3dfb383295a69b8ec7d33f98a77d"
+          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.52.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
         ],
         "signatureUrl": null
       },
