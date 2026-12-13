@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797146984,
+  "generatedAt": 1797203506,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -455,10 +455,10 @@
       "artifact": {
         "fileName": "Thorium_AVX2_159.0.8154.74.zip",
         "format": "zip",
-        "size": 381051639,
+        "size": 381008144,
         "integrity": {
           "algorithm": "sha256",
-          "value": "b82d5f328495ba19cecb1903cb2b6c144326d9d04dfa3d9f1796177c496ce307"
+          "value": "939351347d9833abd79dfd21f2a299a3367960f97dbde5921af0a60209e49750"
         },
         "urls": [
           "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_AVX2_159.0.8154.74.zip"
