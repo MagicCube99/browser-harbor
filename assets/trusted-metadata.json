@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797099044,
+  "generatedAt": 1797146984,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -376,123 +376,123 @@
     },
     {
       "target": "thorium",
-      "version": "158.0.8127.41",
+      "version": "159.0.8154.74",
       "channel": "stable",
       "cpuBuild": "sse3",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Thorium_SSE3_158.0.8127.41.zip",
+        "fileName": "Thorium_SSE3_159.0.8154.74.zip",
         "format": "zip",
-        "size": 396435600,
+        "size": 382043637,
         "integrity": {
           "algorithm": "sha256",
-          "value": "9cada5e6eddb242ef09e54dfeecd483dedad3c81b8a6a26a24b06fe31a83de2e"
+          "value": "e0a7bf30a7ad1df78e8f612e9a7f0d32763b6ab28cc993c6a9f737fbb4390b0b"
         },
         "urls": [
-          "https://github.com/gz83/thorium/releases/download/M158.0.8127.41/Thorium_SSE3_158.0.8127.41.zip"
+          "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_SSE3_159.0.8154.74.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/gz83/thorium/releases/tag/M158.0.8127.41",
-      "publishedAt": "2026-11-19T09:21:02Z"
+      "source": "https://github.com/gz83/thorium/releases/tag/M159.0.8154.74",
+      "publishedAt": "2026-12-13T02:58:12Z"
     },
     {
       "target": "thorium",
-      "version": "158.0.8127.41",
+      "version": "159.0.8154.74",
       "channel": "stable",
       "cpuBuild": "sse4",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Thorium_SSE4_158.0.8127.41.zip",
+        "fileName": "Thorium_SSE4_159.0.8154.74.zip",
         "format": "zip",
-        "size": 396905242,
+        "size": 382489677,
         "integrity": {
           "algorithm": "sha256",
-          "value": "a22e1f225cfcbdbcc109dd88f8e00769d38f6873926e91d1787bbb86abc4d5ff"
+          "value": "224243723a5ffdb0177e006d603ea7858192bc668a5a7c3df2c187374e8d3501"
         },
         "urls": [
-          "https://github.com/gz83/thorium/releases/download/M158.0.8127.41/Thorium_SSE4_158.0.8127.41.zip"
+          "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_SSE4_159.0.8154.74.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/gz83/thorium/releases/tag/M158.0.8127.41",
-      "publishedAt": "2026-11-19T09:21:02Z"
+      "source": "https://github.com/gz83/thorium/releases/tag/M159.0.8154.74",
+      "publishedAt": "2026-12-13T02:58:12Z"
     },
     {
       "target": "thorium",
-      "version": "158.0.8127.41",
+      "version": "159.0.8154.74",
       "channel": "stable",
       "cpuBuild": "avx",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Thorium_AVX_158.0.8127.41.zip",
+        "fileName": "Thorium_AVX_159.0.8154.74.zip",
         "format": "zip",
-        "size": 397219709,
+        "size": 382736933,
         "integrity": {
           "algorithm": "sha256",
-          "value": "056b852c23894e10600a4cb2286401fc4a49b34984e3957759175bf151799154"
+          "value": "63a1f6f8c5e982278c170780f2866deb127a77e5e97feb4daf2b15265fcb7b64"
         },
         "urls": [
-          "https://github.com/gz83/thorium/releases/download/M158.0.8127.41/Thorium_AVX_158.0.8127.41.zip"
+          "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_AVX_159.0.8154.74.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/gz83/thorium/releases/tag/M158.0.8127.41",
-      "publishedAt": "2026-11-19T09:21:02Z"
+      "source": "https://github.com/gz83/thorium/releases/tag/M159.0.8154.74",
+      "publishedAt": "2026-12-13T02:58:12Z"
     },
     {
       "target": "thorium",
-      "version": "158.0.8127.41",
+      "version": "159.0.8154.74",
       "channel": "stable",
       "cpuBuild": "avx2",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Thorium_AVX2_158.0.8127.41.zip",
+        "fileName": "Thorium_AVX2_159.0.8154.74.zip",
         "format": "zip",
-        "size": 404433361,
+        "size": 381051639,
         "integrity": {
           "algorithm": "sha256",
-          "value": "e61ac87b3791c2658559a31bc51f937ac0e5ccb4551482de5698ef51137bef27"
+          "value": "b82d5f328495ba19cecb1903cb2b6c144326d9d04dfa3d9f1796177c496ce307"
         },
         "urls": [
-          "https://github.com/gz83/thorium/releases/download/M158.0.8127.41/Thorium_AVX2_158.0.8127.41.zip"
+          "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_AVX2_159.0.8154.74.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/gz83/thorium/releases/tag/M158.0.8127.41",
-      "publishedAt": "2026-11-19T09:21:02Z"
+      "source": "https://github.com/gz83/thorium/releases/tag/M159.0.8154.74",
+      "publishedAt": "2026-12-13T02:58:12Z"
     },
     {
       "target": "thorium",
-      "version": "158.0.8127.41",
+      "version": "159.0.8154.74",
       "channel": "stable",
       "cpuBuild": "avx512",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Thorium_AVX512_158.0.8127.41.zip",
+        "fileName": "Thorium_AVX512_159.0.8154.74.zip",
         "format": "zip",
-        "size": 395271090,
+        "size": 380929649,
         "integrity": {
           "algorithm": "sha256",
-          "value": "ce11639f3f828fe8496ebab25b565705ddc9084378d4f6bc0893dbcbf828ece6"
+          "value": "434c134ab6649a870d7e6f24cb388af91369bee42ab9bf643e3e28a3be8fc4a6"
         },
         "urls": [
-          "https://github.com/gz83/thorium/releases/download/M158.0.8127.41/Thorium_AVX512_158.0.8127.41.zip"
+          "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_AVX512_159.0.8154.74.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/gz83/thorium/releases/tag/M158.0.8127.41",
-      "publishedAt": "2026-11-19T09:21:02Z"
+      "source": "https://github.com/gz83/thorium/releases/tag/M159.0.8154.74",
+      "publishedAt": "2026-12-13T02:58:12Z"
     },
     {
       "target": "turbo",
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.45",
+      "version": "8.3.4191.57",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.57.x64.exe",
         "format": "sevenzip",
-        "size": 160154352,
+        "size": 160093096,
         "integrity": {
           "algorithm": "sha256",
-          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
+          "value": "9a224cb8c98c86e4e4281faa2c00fa554bbb526c88b5691dc1ae6933342b7ee5"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.57.x64.exe"
         ],
         "signatureUrl": null
       },
