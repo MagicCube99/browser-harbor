@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797203506,
+  "generatedAt": 1797233855,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.102.67",
+      "version": "1.102.68",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.102.67-win32-x64.zip",
+        "fileName": "brave-v1.102.68-win32-x64.zip",
         "format": "zip",
-        "size": 265213404,
+        "size": 265217824,
         "integrity": {
           "algorithm": "sha256",
-          "value": "6d37212bfcedd6a191acf94d48753973cacc5753bf95a51ee0b728099eb657c3"
+          "value": "21554bda90420d308908e91c9182175046b351209287161ba99af6c4d638acec"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.102.67/brave-v1.102.67-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.102.68/brave-v1.102.68-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.67",
-      "publishedAt": "2026-12-11T05:11:14Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.68",
+      "publishedAt": "2026-12-14T05:10:02Z"
     },
     {
       "target": "catsxp",
