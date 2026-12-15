@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797245271,
+  "generatedAt": 1797321728,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.102.68",
+      "version": "1.102.69",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.102.68-win32-x64.zip",
+        "fileName": "brave-v1.102.69-win32-x64.zip",
         "format": "zip",
-        "size": 265217824,
+        "size": 265213836,
         "integrity": {
           "algorithm": "sha256",
-          "value": "21554bda90420d308908e91c9182175046b351209287161ba99af6c4d638acec"
+          "value": "da24fd5a508f2c75dc2c5318070768fe2cdbe306d91de3abe1a042d6f868254b"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.102.68/brave-v1.102.68-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.102.69/brave-v1.102.69-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.68",
-      "publishedAt": "2026-12-14T05:10:02Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.69",
+      "publishedAt": "2026-12-15T05:10:16Z"
     },
     {
       "target": "catsxp",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "160.6.12.4.3",
+      "version": "160.6.12.4.5",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_160_6_12_4_3.zip",
+        "fileName": "portable_x64_beta_160_6_12_4_5.zip",
         "format": "zip",
-        "size": 245820809,
+        "size": 245882746,
         "integrity": {
           "algorithm": "sha256",
-          "value": "99070e8db8aff58a562523b3d8b58dc95a704b5cf42593674638360dcbd68a8e"
+          "value": "048994ce33d2c3fd11921d4b62764c2f48fc61a1a50c19ff0040207c7b7c446a"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_4_3.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_4_5.zip"
         ],
         "signatureUrl": null
       },
@@ -208,26 +208,26 @@
     },
     {
       "target": "firefox",
-      "version": "163.0b3",
+      "version": "163.0b4",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "mozilla",
       "artifact": {
-        "fileName": "Firefox Setup 163.0b3.exe",
+        "fileName": "Firefox Setup 163.0b4.exe",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "aa3c48151c3c1f21b9986291ecc430e090ca0751aab6f2a66e552dd6fae43f94"
+          "value": "bedca2bf073c5e20ab5671d423fddff626cbcb0d1349eeedf1f4f19a5fb321c9"
         },
         "urls": [
-          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b3/win64/zh-CN/Firefox%20Setup%20163.0b3.exe"
+          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b4/win64/zh-CN/Firefox%20Setup%20163.0b4.exe"
         ],
         "signatureUrl": null
       },
       "placement": "app",
       "innerArchive": null,
-      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b3/SHA256SUMS",
+      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b4/SHA256SUMS",
       "publishedAt": null
     },
     {
