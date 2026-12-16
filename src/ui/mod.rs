@@ -19,7 +19,7 @@ use eframe::egui::{
 
 use localization::{
     LocalizedResponse as _, LocalizedUi as _, RichText, localized, localized_button, select_label,
-    set_language,
+    set_language, upstream_check_status,
 };
 
 use crate::{
@@ -1242,17 +1242,17 @@ impl BrowserHarborApp {
                 }
                 OperationPhase::Checked { check, release } => {
                     self.record_checked_release(event.target, check.clone(), release.clone());
-                    let source = localized(match check.source {
+                    let source = match check.source {
                         MetadataSource::Official => "上游版本",
                         MetadataSource::SignedManifest => "签名发布清单",
                         MetadataSource::SignedCache => "已缓存签名快照",
                         MetadataSource::Embedded => "内置签名快照",
-                    });
-                    self.status_message = Some(format!(
-                        "{} {source}：{}（{}）",
+                    };
+                    self.status_message = Some(upstream_check_status(
                         event.target.display_name(),
-                        check.version,
-                        localized(checked_age(check.checked_at))
+                        source,
+                        &check.version,
+                        &checked_age(check.checked_at),
                     ));
                 }
                 OperationPhase::SameVersion {
@@ -1784,7 +1784,7 @@ impl BrowserHarborApp {
                     ));
             });
             ui.add_space(3.0);
-            ui.horizontal(|ui| {
+            ui.horizontal_wrapped(|ui| {
                 ui.spacing_mut().item_spacing.x = 4.0;
                 ui.localized_label(RichText::new("当前版本").color(palette.muted));
                 ui.add(

@@ -20,6 +20,27 @@ pub fn localized(text: impl Into<String>) -> String {
     translate(&text.into())
 }
 
+/// Builds the "checked upstream version" status line with language-appropriate
+/// punctuation and wording, avoiding full-width Chinese punctuation in English.
+pub fn upstream_check_status(
+    browser: &str,
+    source: &str,
+    version: &str,
+    checked_age: &str,
+) -> String {
+    let source = localized(source);
+    let checked_age = localized(checked_age);
+    if current_language().is_english() {
+        let mut chars = source.chars();
+        let source = chars.next().map_or_else(String::new, |first| {
+            first.to_lowercase().chain(chars).collect()
+        });
+        format!("{browser} {source}: {version} ({checked_age})")
+    } else {
+        format!("{browser} {source}：{version}（{checked_age}）")
+    }
+}
+
 pub fn select_label(label: &str) -> String {
     if current_language().is_english() {
         format!("Select {}", translate(label))
@@ -499,10 +520,10 @@ fn exact_translation(text: &str) -> Option<&'static str> {
         "无法比较" => "Cannot compare",
         "尚未检查上游版本" => "Upstream not checked",
         "与上游版本相同" => "Same as upstream",
-        "上游有新版本" => "Upstream has a newer version",
-        "本地版本较新" => "Local version is newer",
-        "上游版本不同" => "Different upstream version",
-        "版本无法可靠比较" => "Versions cannot be compared reliably",
+        "上游有新版本" => "Update available",
+        "本地版本较新" => "Local is newer",
+        "上游版本不同" => "Upstream differs",
+        "版本无法可靠比较" => "Cannot compare reliably",
         "未检测到" => "Not detected",
         "未检测" => "Not detected",
         "配置加载失败" => "Configuration load failed",
@@ -889,6 +910,25 @@ mod tests {
     use crate::domain::settings::Language;
 
     #[test]
+    fn upstream_check_status_uses_language_specific_punctuation() {
+        super::set_language(Language::Chinese);
+        assert_eq!(
+            super::upstream_check_status("Chrome", "上游版本", "159.0.8154.108", "刚刚"),
+            "Chrome 上游版本：159.0.8154.108（刚刚）"
+        );
+        super::set_language(Language::English);
+        assert_eq!(
+            super::upstream_check_status("Chrome", "上游版本", "159.0.8154.108", "刚刚"),
+            "Chrome upstream version: 159.0.8154.108 (just now)"
+        );
+        assert_eq!(
+            super::upstream_check_status("Chrome", "签名发布清单", "159.0.8154.108", "3 分钟前"),
+            "Chrome signed release manifest: 159.0.8154.108 (3 minutes ago)"
+        );
+        super::set_language(Language::Chinese);
+    }
+
+    #[test]
     fn switches_fixed_and_dynamic_ui_text() {
         set_language(Language::Chinese);
         assert_eq!(translate("浏览器"), "浏览器");
@@ -898,7 +938,7 @@ mod tests {
         assert_eq!(translate("当前浏览器：Firefox"), "Current browser: Firefox");
         assert_eq!(translate("159.0（上次安装）"), "159.0 (last install)");
         assert_eq!(localized("检查更新"), "Check for updates");
-        assert_eq!(localized("本地版本较新"), "Local version is newer");
+        assert_eq!(localized("本地版本较新"), "Local is newer");
         assert_eq!(localized("加速站前缀"), "Accelerator prefix");
         assert_eq!(localized("当前配置文件"), "Current config file");
         assert_eq!(
