@@ -6,8 +6,14 @@
 
 <p align="center">
   <b>Portable browsers without the ritual sacrifice.</b><br>
-  A small native Windows tool for downloading, verifying, installing, updating,
-  and configuring 14 Chromium- and Firefox-family browsers.
+  A compact 560 × 420 native Windows app that downloads, verifies, installs, updates and
+  configures 14 Chromium- and Firefox-family browsers — and makes them genuinely portable.
+</p>
+
+<p align="center">
+  Automatically picks the fastest download route, checks signatures and hashes, and configures
+  Chrome++ / Libportable for you.<br>
+  No installer. No administrator rights. No background service. No WebView2.
 </p>
 
 <p align="center">
@@ -26,13 +32,48 @@
 </p>
 
 <p align="center">
-  <img src="assets/screenshots/browser-en.png" width="49%" alt="Browser setup and path configuration">
+  <img src="assets/screenshots/browser-en.png" width="49%" alt="Browser selector listing all 14 supported browsers">
   <img src="assets/screenshots/chromeplus-en.png" width="49%" alt="Chrome++ integration and configuration">
 </p>
 
-<p align="center"><sub>Browser setup · Chrome++ configuration · Example screenshots; version numbers may differ from the current release.</sub></p>
+<p align="center"><sub>Interface from v0.9.8 · Browser selector with all 14 supported browsers · Chrome++ configuration · Browser versions shown are examples.</sub></p>
 
 ---
+
+## 🙏 Credits
+
+**Browser Harbor would not exist without the people who made browser portability work:**
+
+- **[Bush2021](https://github.com/Bush2021)** — author of **[Chrome++](https://github.com/Bush2021/chrome_plus)**.
+  Chrome++ is the portable runtime behind every Chromium-family browser here: its
+  `version.dll` redirection, portable data and cache paths, and INI configuration are what
+  turn Chromium-family browsers into genuinely portable ones.
+- **[adonais](https://github.com/adonais)** — author of **[Libportable](https://github.com/adonais/libportable)**.
+  Libportable brings the same direct portability to the Firefox family: Firefox, Floorp,
+  LibreWolf and Zen all rely on it here.
+
+**Without Bush2021 and adonais, there would be no portable versions of these browsers for
+Browser Harbor to set up.** Thank you both. Their projects remain under their own licenses
+(Chrome++: GPL-3.0-only; Libportable: BSD-3-Clause); see
+[Third-party notices](THIRD_PARTY_NOTICES.md).
+
+## ✨ Highlights
+
+- **14 browsers in one tiny portable EXE.** Eight Chromium-family and six Firefox-family
+  targets in a single native Rust application — run the EXE and go.
+- **The fastest route, chosen automatically.** Prefers responsive official endpoints and
+  approved accelerators, switches away from stalled routes, and resumes interrupted
+  downloads — with the same mandatory integrity checks and no knobs to tune.
+- **Verified before anything is used.** Official metadata, Ed25519-signed release manifests
+  and signed offline snapshots, SHA-256 checks on every download, plus an OpenPGP signature
+  check for LibreWolf.
+- **Portability handled for you.** Chrome++ and Libportable are downloaded, verified,
+  installed and configured automatically, including INI editing, backups, updates and
+  removal of redundant launchers.
+- **Updates that respect running browsers.** Process checks and Windows file-lock probing
+  block unsafe replacements; diagnostics are read-only and repairs ask first.
+- **Ready for mainland China and offline use.** Gitee release mirror, signed offline
+  metadata fallback, reusable local packages, and cache cleanup that never touches profiles.
 
 ## 😵‍💫 Why does this exist?
 
@@ -49,53 +90,69 @@ Windows also remembers monitors that were unplugged in 2022. Fixing that is an
 exorcism for another day; Browser Harbor settles for keeping its own window on
 the current desktop.
 
-## ⚡ What it does
+## ⚡ Features
 
-- **Downloads from declared sources with direct links.** Official vendor endpoints,
-  release APIs, signed metadata, and approved mirrors. The browser overview panel
-  provides direct clickable hyperlinks to each browser's official website or GitHub
-  Releases page. No mystery `.exe` from page four of a forum thread.
-- **Spends less time waiting on slow routes.** Prefer responsive accelerators,
-  switch away from stalled ones, and resume interrupted downloads before running
-  the same mandatory integrity check.
-- **Trusts bytes only after checking them.** Browsers, Chrome++, Libportable,
-  and local packages require trusted integrity data; LibreWolf additionally
-  gets an OpenPGP signature check.
+### Downloads and verification
+
+- **Declared sources with direct links.** Official vendor endpoints, release APIs,
+  signed metadata, and approved mirrors. The browser overview panel provides
+  clickable hyperlinks to each browser's official website or GitHub Releases page.
+  No mystery `.exe` from page four of a forum thread.
+- **Spends less time waiting on slow routes.** Automatically prefers responsive
+  accelerators and official CDN alternatives, switches away from stalled ones, and
+  resumes interrupted downloads. Global settings let you manage the built-in
+  accelerator, optional custom accelerator prefixes, system or custom proxy, request
+  timeout, and automatic metadata checks. Accelerators only change the transport
+  path — never the version, length, or digest checks.
+- **Trusts bytes only after checking them.** Browsers, Chrome++, Libportable, and
+  local packages require trusted integrity data; LibreWolf additionally gets an
+  OpenPGP signature check.
 - **Domestic Gitee mirror & signed offline verification.** Verification metadata
   prefers the project-maintained Gitee mirror for fast access in mainland China,
-  with signed offline cache fallback. Cached fallback never bypasses signature, size,
-  or digest checks.
-- **Keeps the layout sane.** Program, data, profile, optional cache, and
-  auto-created shortcuts have predictable places.
-- **Safe replacements with file-lock protection.** Inspects running processes and
-  Windows kernel file write locks before directory replacements; safely blocks
-  replacements while browser executables or libraries are in use to prevent crashes.
-- **Handles Chromium’s awkward corners.** Check and update Chrome++ independently,
-  reuse one verified download across targets, and keep other running browsers out of
-  the way.
+  with signed offline snapshot fallback. Cached fallback never bypasses signature,
+  size, or digest checks.
+- **Reuses a matching local package.** Enable **Use a local package instead of
+  downloading** under **Global settings → Advanced**. The package must match the
+  checked release; importing other versions is not supported.
+
+### Portable runtime and layout
+
+- **Chrome++ integration.** Install and update Chrome++ independently of the
+  browser, edit every public Chrome++ setting in the UI, load and back up INI files,
+  and keep portable paths relative to the program directory.
 - **Makes every Firefox-family target directly portable.** Firefox, Floorp,
   LibreWolf, and Zen use Libportable; Iceweasel and SkyKakapo keep their native
   runtimes. Redundant Floorp/LibreWolf launchers are removed.
+- **Keeps the layout sane.** Program, data, profile, optional cache, and
+  auto-created shortcuts have predictable places. One verified download can be
+  reused across targets, and other running browsers stay out of the way.
 - **Relocates without guessing.** Choose the new Browser Root and Browser Harbor
-  remaps the paths. A known different browser is rejected even when its
-  executable is also named `chrome.exe`; an unknown custom build gets an explicit
-  warning first.
+  remaps the paths. A known different browser is rejected even when its executable
+  is also named `chrome.exe`; an unknown custom build gets an explicit warning first.
+- **Keeps the window on a screen that exists.** Saved coordinates are clamped to
+  the current virtual desktop.
+
+### Safe updates and maintenance
+
+- **Safe replacements with file-lock protection.** Inspects running processes and
+  Windows kernel file write locks before directory replacements; safely blocks
+  replacements while browser executables or libraries are in use to prevent crashes.
 - **Checks before it repairs, with security guidance.** Diagnostics are read-only.
   Actionable guidance helps diagnose whether antivirus software (e.g. ESET,
   Windows Defender) quarantined missing executables. Path fixes require confirmation,
   a closed browser, and an INI backup.
-- **Keeps the window on a screen that exists.** Saved coordinates are clamped to
-  the current virtual desktop.
-- **Saves immediately.** Every valid edit is persisted. Keep manager state in
-  the per-user configuration directory or move `BrowserHarbor.json` beside the EXE
-  for a portable setup. Existing `manager.json` files are migrated automatically.
-- **Reuses a matching local package.** Enable **Use a local package instead of downloading** under **Global settings → Advanced**. The package must match the checked release; importing other versions is not supported.
-- **Looks at home on Windows.** Follow the system theme or choose light/dark;
-  switch between Chinese and English when required.
-- **Notices its own updates.** The footer quietly marks a newer stable Browser
-  Harbor release and opens a compact menu for the GitHub or Gitee release page.
 - **Deletes only rebuildable downloads.** Cache cleanup leaves programs, profiles,
   bookmarks, and logins alone.
+
+### Everyday comfort
+
+- **Saves immediately.** Every valid edit is persisted. Keep manager state in the
+  per-user configuration directory or move `BrowserHarbor.json` beside the EXE for a
+  portable setup. Existing `manager.json` files are migrated automatically.
+- **Looks at home on Windows.** Follow the system theme or choose light/dark; switch
+  between Chinese and English when required.
+- **Notices its own updates.** The footer quietly marks a newer stable Browser Harbor
+  release and opens a compact menu for the GitHub or Gitee release page.
 
 ## 🌐 Supported browsers
 
@@ -104,9 +161,13 @@ the current desktop.
 | **Chromium** | Brave, Catsxp, Chrome, Helium, Thorium, Turbo, Ungoogled Chromium, Vivaldi |
 | **Firefox** | Firefox, Floorp, Iceweasel, LibreWolf, SkyKakapo, Zen |
 
-Chrome, Brave, and Catsxp support Stable and Beta; Firefox
-supports Stable, ESR, and Beta. Iceweasel supports ESR and Release. Thorium
-provides CPU-specific builds for SSE3, SSE4, AVX, AVX2, and AVX512.
+Chrome, Brave, and Catsxp support Stable and Beta; Firefox supports Stable, ESR, and
+Beta. Iceweasel supports ESR and Release. Thorium provides CPU-specific builds for
+SSE3, SSE4, AVX, AVX2, and AVX512.
+
+Chromium-family targets are made portable with **Chrome++**; Firefox, Floorp,
+LibreWolf, and Zen use **Libportable**; Iceweasel and SkyKakapo keep their native
+portable runtimes.
 
 ## 🚀 Quick start
 
@@ -117,8 +178,6 @@ provides CPU-specific builds for SSE3, SSE4, AVX, AVX2, and AVX512.
 3. Select a browser and confirm its Browser Root and data paths.
 4. Use **Check configuration** for an existing setup, or
    **Download and install/upgrade** for a clean install.
-
-No installer. No administrator rights. No background service. No WebView2.
 
 The EXE is enough for normal use. The separately attached manifest, signature,
 and public key are optional for independent verification. Compare the EXE with
