@@ -35,7 +35,7 @@
   <img src="assets/screenshots/chromeplus-zh.png" width="49%" alt="Chrome++ 集成与配置">
 </p>
 
-<p align="center"><sub>v0.9.8 界面 · 全部 14 款受支持浏览器 · Chrome++ 配置 · 图中浏览器版本为示例。</sub></p>
+<p align="center"><sub>截取自 v0.9.8 · 全部 14 款受支持浏览器 · Chrome++ 配置 · 图中程序与浏览器版本均为示例。</sub></p>
 
 ---
 

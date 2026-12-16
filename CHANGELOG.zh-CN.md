@@ -2,6 +2,11 @@
 
 [English](CHANGELOG.md) · 简体中文
 
+## v0.9.9 — 2026-12-16
+
+- 修复英文界面在发现上游新版本时文字溢出 560 × 420 窗口的问题：状态标签不再被裁切或把浏览器卡片撑宽，底栏状态改用英文半角标点（`Chrome upstream version: 159.0.8154.108 (just now)`）。
+- 精简英文版本比较标签（`Update available`、`Local is newer`、`Upstream differs`），让版本状态保持单行显示；中文界面文案与布局保持不变。
+
 ## v0.9.8 — 2026-12-06
 
 - 修复 v0.9.7 中 Brave 实际回退到 GitHub 压缩包的问题；现在 Stable 与 Beta 都会真正使用 Brave 官方下载源，自动选路也可以作用于官方安装包。

@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.9 — 2026-12-16
+
+- Fixed the English interface overflowing the compact 560 × 420 window when an upstream update was available: the status label no longer clips or pushes the browser card wider, and the footer status now uses English punctuation (`Chrome upstream version: 159.0.8154.108 (just now)`).
+- Shortened English version-comparison labels (`Update available`, `Local is newer`, `Upstream differs`) so version status stays on one line; Chinese interface text and layout are unchanged.
+
 ## v0.9.8 — 2026-12-06
 
 - Fixed Brave downloads in v0.9.7 silently falling back to the GitHub package; Brave Stable and Beta now really use Brave's official download source, so automatic route selection can apply to the official installer.

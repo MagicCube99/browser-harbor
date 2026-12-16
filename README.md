@@ -36,7 +36,7 @@
   <img src="assets/screenshots/chromeplus-en.png" width="49%" alt="Chrome++ integration and configuration">
 </p>
 
-<p align="center"><sub>Interface from v0.9.8 · Browser selector with all 14 supported browsers · Chrome++ configuration · Browser versions shown are examples.</sub></p>
+<p align="center"><sub>Captured on v0.9.8 · Browser selector with all 14 supported browsers · Chrome++ configuration · App and browser versions shown are examples.</sub></p>
 
 ---
 
