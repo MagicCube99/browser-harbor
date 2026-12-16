@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797409780,
+  "generatedAt": 1797433047,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "160.6.12.4.5",
+      "version": "160.6.12.4.6",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_160_6_12_4_5.zip",
+        "fileName": "portable_x64_beta_160_6_12_4_6.zip",
         "format": "zip",
-        "size": 245882746,
+        "size": 246119958,
         "integrity": {
           "algorithm": "sha256",
-          "value": "048994ce33d2c3fd11921d4b62764c2f48fc61a1a50c19ff0040207c7b7c446a"
+          "value": "47a6f37ba50cacf208bee90369e1dbb161b6692347dd4d645a49786fc974ba82"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_4_5.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_4_6.zip"
         ],
         "signatureUrl": null
       },
@@ -304,27 +304,27 @@
     },
     {
       "target": "iceweasel",
-      "version": "162.0",
+      "version": "162.0.1",
       "channel": "release",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Iceweasel-v162.0.l10n_win64_pgo.7z",
+        "fileName": "Iceweasel-v162.0.1.l10n_win64_pgo.7z",
         "format": "sevenzip",
-        "size": 94089629,
+        "size": 93976150,
         "integrity": {
           "algorithm": "sha256",
-          "value": "ae5d6501895325b169a3faa9c5f7f68e7a8b70ab4a9d54ff23a35bd7b83ccbd7"
+          "value": "dee802249ba7cfc2e25a2e671d4c0f53775a7c719f2ac3d04ed74a700a05465f"
         },
         "urls": [
-          "https://github.com/adonais/iceweasel/releases/download/v162.0/Iceweasel-v162.0.l10n_win64_pgo.7z"
+          "https://github.com/adonais/iceweasel/releases/download/v162.0.1/Iceweasel-v162.0.1.l10n_win64_pgo.7z"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/adonais/iceweasel/releases/tag/v162.0",
-      "publishedAt": "2026-12-06T11:57:05Z"
+      "source": "https://github.com/adonais/iceweasel/releases/tag/v162.0.1",
+      "publishedAt": "2026-12-16T11:06:34Z"
     },
     {
       "target": "libre_wolf",
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.1.4087.61",
+      "version": "8.3.4191.57",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.1.4087.61.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.57.x64.exe",
         "format": "sevenzip",
-        "size": 146559912,
+        "size": 160093096,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5f897427cb9caee96751b8b4a08eefb83898008fb5d9ad7e5d1323a1b4b55179"
+          "value": "9a224cb8c98c86e4e4281faa2c00fa554bbb526c88b5691dc1ae6933342b7ee5"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.1.4087.61.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.57.x64.exe"
         ],
         "signatureUrl": null
       },
