@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797342677,
+  "generatedAt": 1797392803,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -102,25 +102,25 @@
     },
     {
       "target": "chrome",
-      "version": "159.0.8154.59",
+      "version": "159.0.8154.108",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "chrome_omaha",
       "artifact": {
-        "fileName": "159.0.8154.59_chrome_installer_uncompressed.exe",
+        "fileName": "159.0.8154.108_chrome_installer_uncompressed.exe",
         "format": "sevenzip",
-        "size": 543097256,
+        "size": 543071656,
         "integrity": {
           "algorithm": "sha256",
-          "value": "af10e9d69133d9c5c2bba2a5f12303eef5103dc5e538754c501e7a026711058f"
+          "value": "a011ce4370212db14f148a265ee1ac769f0cc5a528926218421a5b346f62cf76"
         },
         "urls": [
-          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/adxbapj2uufys6l6umeblsgbn3fq_159.0.8154.59/159.0.8154.59_chrome_installer_uncompressed.exe",
-          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/adxbapj2uufys6l6umeblsgbn3fq_159.0.8154.59/159.0.8154.59_chrome_installer_uncompressed.exe",
-          "https://dl.google.com/release2/chrome/adxbapj2uufys6l6umeblsgbn3fq_159.0.8154.59/159.0.8154.59_chrome_installer_uncompressed.exe",
-          "https://dl.google.com/release2/chrome/adxbapj2uufys6l6umeblsgbn3fq_159.0.8154.59/159.0.8154.59_chrome_installer_uncompressed.exe",
-          "https://www.google.com/dl/release2/chrome/adxbapj2uufys6l6umeblsgbn3fq_159.0.8154.59/159.0.8154.59_chrome_installer_uncompressed.exe",
-          "https://www.google.com/dl/release2/chrome/adxbapj2uufys6l6umeblsgbn3fq_159.0.8154.59/159.0.8154.59_chrome_installer_uncompressed.exe"
+          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/la4lhznkcwaq2yxveqpoogwlhq_159.0.8154.108/159.0.8154.108_chrome_installer_uncompressed.exe",
+          "https://edgedl.me.gvt1.com/edgedl/release2/chrome/la4lhznkcwaq2yxveqpoogwlhq_159.0.8154.108/159.0.8154.108_chrome_installer_uncompressed.exe",
+          "https://dl.google.com/release2/chrome/la4lhznkcwaq2yxveqpoogwlhq_159.0.8154.108/159.0.8154.108_chrome_installer_uncompressed.exe",
+          "https://dl.google.com/release2/chrome/la4lhznkcwaq2yxveqpoogwlhq_159.0.8154.108/159.0.8154.108_chrome_installer_uncompressed.exe",
+          "https://www.google.com/dl/release2/chrome/la4lhznkcwaq2yxveqpoogwlhq_159.0.8154.108/159.0.8154.108_chrome_installer_uncompressed.exe",
+          "https://www.google.com/dl/release2/chrome/la4lhznkcwaq2yxveqpoogwlhq_159.0.8154.108/159.0.8154.108_chrome_installer_uncompressed.exe"
         ],
         "signatureUrl": null
       },
@@ -160,26 +160,26 @@
     },
     {
       "target": "firefox",
-      "version": "162.0",
+      "version": "162.0.1",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "mozilla",
       "artifact": {
-        "fileName": "Firefox Setup 162.0.exe",
+        "fileName": "Firefox Setup 162.0.1.exe",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "a0097ba41295b40262091f24d66aec075d34d16983543edd02814a2ccf06a52e"
+          "value": "66e1f620d479ee041eb9a2e5764695fb0a091abe513109dcc0d208a8b8d98bb2"
         },
         "urls": [
-          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0/win64/zh-CN/Firefox%20Setup%20162.0.exe"
+          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0.1/win64/zh-CN/Firefox%20Setup%20162.0.1.exe"
         ],
         "signatureUrl": null
       },
       "placement": "app",
       "innerArchive": null,
-      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0/SHA256SUMS",
+      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/162.0.1/SHA256SUMS",
       "publishedAt": null
     },
     {
@@ -328,27 +328,27 @@
     },
     {
       "target": "libre_wolf",
-      "version": "162.0",
+      "version": "162.0.1",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "libre_wolf",
       "artifact": {
-        "fileName": "librewolf-162.0-1-windows-x86_64-portable.zip",
+        "fileName": "librewolf-162.0.1-1-windows-x86_64-portable.zip",
         "format": "zip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "d0023decbeeec9fa594f73a6ddbf396f5c2f66a07ffb42c3dfe8e5edb0a215f4"
+          "value": "3ca1bfc67e3dcc41852f99f8f7886d50e6463981d96574d0c7dce2882d704e2d"
         },
         "urls": [
-          "https://dl.librewolf.net/librewolf/162.0-1/librewolf-162.0-1-windows-x86_64-portable.zip"
+          "https://dl.librewolf.net/librewolf/162.0.1-1/librewolf-162.0.1-1-windows-x86_64-portable.zip"
         ],
-        "signatureUrl": "https://dl.librewolf.net/librewolf/162.0-1/librewolf-162.0-1-windows-x86_64-portable.zip.sig"
+        "signatureUrl": "https://dl.librewolf.net/librewolf/162.0.1-1/librewolf-162.0.1-1-windows-x86_64-portable.zip.sig"
       },
       "placement": "native_package",
       "innerArchive": null,
       "source": "https://librewolf.dev/api/v1/repos/librewolf/bsys6/releases?limit=1",
-      "publishedAt": "2026-12-09T11:46:55Z"
+      "publishedAt": "2026-12-15T22:50:41Z"
     },
     {
       "target": "sky_kakapo",
