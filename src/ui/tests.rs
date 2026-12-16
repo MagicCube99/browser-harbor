@@ -1616,6 +1616,38 @@ fn upstream_direction_drives_upgrade_and_replacement_labels() {
 }
 
 #[test]
+fn english_upstream_status_fits_the_compact_window_without_clipping() {
+    let (_directory, mut harness) =
+        firefox_harness_with_versions("148.0.7778.96", "159.0.8154.108");
+    harness.state_mut().state.update_draft(|settings| {
+        settings.language = Language::English;
+    });
+    harness.state_mut().state.save().unwrap();
+    harness.run();
+
+    let chip = harness.get_by_label("Update available");
+    let check_configuration = harness.get_by_label("Check configuration");
+    assert!(
+        chip.rect().max.x <= 538.0,
+        "upstream status chip is clipped at the right edge: {:?}",
+        chip.rect()
+    );
+    assert!(
+        (chip.rect().center().y - harness.get_by_label("Upstream version").rect().center().y).abs()
+            < 1.0,
+        "the concise English status should stay on the version row: {:?}",
+        chip.rect()
+    );
+    assert!(
+        check_configuration.rect().max.x <= 548.0,
+        "card content is pushed past the right edge: {:?}",
+        check_configuration.rect()
+    );
+    harness.get_by_label("Upstream version");
+    harness.get_by_label("159.0.8154.108");
+}
+
+#[test]
 fn upstream_check_is_scoped_by_release_channel() {
     let directory = tempdir().unwrap();
     let browser = directory.path().join("Iceweasel");
