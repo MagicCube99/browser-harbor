@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.10 — 2026-12-17
+
+- Updated signature-verification dependencies to address a potential timing side-channel vulnerability (CVE-2023-49092); browser download, integrity verification, and installation behavior remain unchanged.
+
 ## v0.9.9 — 2026-12-16
 
 - Fixed the English interface overflowing the compact 560 × 420 window when an upstream update was available: the status label no longer clips or pushes the browser card wider, and the footer status now uses English punctuation (`Chrome upstream version: 159.0.8154.108 (just now)`).
