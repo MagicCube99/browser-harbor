@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797501068,
+  "generatedAt": 1797523876,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -232,27 +232,27 @@
     },
     {
       "target": "floorp",
-      "version": "12.21.5",
+      "version": "12.21.6",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
         "fileName": "floorp-windows-x86_64.portable.7z",
         "format": "sevenzip",
-        "size": 126151330,
+        "size": 126242462,
         "integrity": {
           "algorithm": "sha256",
-          "value": "14c0e3d84a1ecea921b6c7531e3800f011cfaf39cdf3700a82674344f62ac4f8"
+          "value": "6783495b14fb075f9c917bffc7fccb4cf2fbaef932e14c56f7d32d5a20e18d42"
         },
         "urls": [
-          "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/download/v12.21.5/floorp-windows-x86_64.portable.7z"
+          "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/download/v12.21.6/floorp-windows-x86_64.portable.7z"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/tag/v12.21.5",
-      "publishedAt": "2026-12-09T06:35:45Z"
+      "source": "https://github.com/Floorp-Projects/Floorp-Portable-v2/releases/tag/v12.21.6",
+      "publishedAt": "2026-12-17T12:44:54Z"
     },
     {
       "target": "helium",
@@ -431,10 +431,10 @@
       "artifact": {
         "fileName": "Thorium_AVX_159.0.8154.74.zip",
         "format": "zip",
-        "size": 382736933,
+        "size": 382694259,
         "integrity": {
           "algorithm": "sha256",
-          "value": "63a1f6f8c5e982278c170780f2866deb127a77e5e97feb4daf2b15265fcb7b64"
+          "value": "cc06ff6edb7f91131685a76b2d69032b3fcb1ae90cecd08bd89936e6ca45c5f2"
         },
         "urls": [
           "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_AVX_159.0.8154.74.zip"
@@ -496,20 +496,20 @@
     },
     {
       "target": "turbo",
-      "version": "158.0.8127.94",
+      "version": "158.0.8127.96",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "turbo",
       "artifact": {
-        "fileName": "Turbo_158.0.8127.94_portable.7z",
+        "fileName": "Turbo_158.0.8127.96_portable.7z",
         "format": "sevenzip",
-        "size": 132513646,
+        "size": 132924587,
         "integrity": {
           "algorithm": "sha256",
-          "value": "745710067ae92a2361b3489ff8dbaccb6bcdaca2f38b25f21a9b1bb65cef9e2d"
+          "value": "9fbe6a36a033a97b8374a6363951ce240825c519574882e34ca0b3e53063defa"
         },
         "urls": [
-          "https://dl.tbrowser.cn/download/Turbo_158.0.8127.94_portable.7z"
+          "https://dl.tbrowser.cn/download/Turbo_158.0.8127.96_portable.7z"
         ],
         "signatureUrl": null
       },
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.1.4087.61",
+      "version": "8.3.4191.57",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.1.4087.61.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.57.x64.exe",
         "format": "sevenzip",
-        "size": 146559912,
+        "size": 160093096,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5f897427cb9caee96751b8b4a08eefb83898008fb5d9ad7e5d1323a1b4b55179"
+          "value": "9a224cb8c98c86e4e4281faa2c00fa554bbb526c88b5691dc1ae6933342b7ee5"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.1.4087.61.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.57.x64.exe"
         ],
         "signatureUrl": null
       },
