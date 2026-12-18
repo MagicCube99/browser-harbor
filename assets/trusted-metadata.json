@@ -1,31 +1,31 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797613187,
+  "generatedAt": 1797628331,
   "expiresAt": 253402300799,
   "releases": [
     {
       "target": "brave",
-      "version": "1.101.66",
+      "version": "1.101.67",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.101.66-win32-x64.zip",
+        "fileName": "brave-v1.101.67-win32-x64.zip",
         "format": "zip",
-        "size": 263951366,
+        "size": 264154023,
         "integrity": {
           "algorithm": "sha256",
-          "value": "cb1d5b8d475025799cb4fc803150ee167788512a87266e23bdb94b15f930087e"
+          "value": "2de16e60f531ef9179bb465809e444cfc97047dd220ec19767303233d607d4d0"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.101.66/brave-v1.101.66-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.101.67/brave-v1.101.67-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.101.66",
-      "publishedAt": "2026-12-16T06:05:07Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.101.67",
+      "publishedAt": "2026-12-18T07:25:15Z"
     },
     {
       "target": "brave",
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.55",
+      "version": "8.3.4191.45",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.55.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
         "format": "sevenzip",
-        "size": 160093608,
+        "size": 160154352,
         "integrity": {
           "algorithm": "sha256",
-          "value": "a313cf3e2e53b8452a1178f8f47f96d9017fe9f0a6dd4a22283071272f351541"
+          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.55.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
         ],
         "signatureUrl": null
       },
