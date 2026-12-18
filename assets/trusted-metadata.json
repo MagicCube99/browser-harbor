@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797594166,
+  "generatedAt": 1797613187,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -208,26 +208,26 @@
     },
     {
       "target": "firefox",
-      "version": "163.0b5",
+      "version": "163.0b6",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "mozilla",
       "artifact": {
-        "fileName": "Firefox Setup 163.0b5.exe",
+        "fileName": "Firefox Setup 163.0b6.exe",
         "format": "sevenzip",
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5dfe5696e02168ccf7ef9c10e586e3d08fff2501d4acbbe113a9f033a4e0c138"
+          "value": "ff8e0ba2caaadf2579c6dd26da929eef610242b2b4f3a966d57de0f827eb60d3"
         },
         "urls": [
-          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b5/win64/zh-CN/Firefox%20Setup%20163.0b5.exe"
+          "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b6/win64/zh-CN/Firefox%20Setup%20163.0b6.exe"
         ],
         "signatureUrl": null
       },
       "placement": "app",
       "innerArchive": null,
-      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b5/SHA256SUMS",
+      "source": "https://download-installer.cdn.mozilla.net/pub/firefox/releases/163.0b6/SHA256SUMS",
       "publishedAt": null
     },
     {
@@ -383,10 +383,10 @@
       "artifact": {
         "fileName": "Thorium_SSE3_159.0.8154.74.zip",
         "format": "zip",
-        "size": 382043637,
+        "size": 382016476,
         "integrity": {
           "algorithm": "sha256",
-          "value": "e0a7bf30a7ad1df78e8f612e9a7f0d32763b6ab28cc993c6a9f737fbb4390b0b"
+          "value": "76f728f129b1eb3e87f5396e853c07a64c1b0b350a8f4207707c05bbc4bd46cf"
         },
         "urls": [
           "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_SSE3_159.0.8154.74.zip"
@@ -407,10 +407,10 @@
       "artifact": {
         "fileName": "Thorium_SSE4_159.0.8154.74.zip",
         "format": "zip",
-        "size": 382489677,
+        "size": 382454548,
         "integrity": {
           "algorithm": "sha256",
-          "value": "224243723a5ffdb0177e006d603ea7858192bc668a5a7c3df2c187374e8d3501"
+          "value": "4c215c159ff05207fcf06a2ec3241c6cb64e5be6acf6132cde0d05ca48014af3"
         },
         "urls": [
           "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_SSE4_159.0.8154.74.zip"
@@ -479,10 +479,10 @@
       "artifact": {
         "fileName": "Thorium_AVX512_159.0.8154.74.zip",
         "format": "zip",
-        "size": 380929649,
+        "size": 380894420,
         "integrity": {
           "algorithm": "sha256",
-          "value": "434c134ab6649a870d7e6f24cb388af91369bee42ab9bf643e3e28a3be8fc4a6"
+          "value": "ca984eb5d1354ce01aa4d9dae2273e7f321962efe2bd84d13fac359fe3f8d69a"
         },
         "urls": [
           "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_AVX512_159.0.8154.74.zip"
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.57",
+      "version": "8.3.4191.55",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.57.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.55.x64.exe",
         "format": "sevenzip",
-        "size": 160093096,
+        "size": 160093608,
         "integrity": {
           "algorithm": "sha256",
-          "value": "9a224cb8c98c86e4e4281faa2c00fa554bbb526c88b5691dc1ae6933342b7ee5"
+          "value": "a313cf3e2e53b8452a1178f8f47f96d9017fe9f0a6dd4a22283071272f351541"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.57.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.55.x64.exe"
         ],
         "signatureUrl": null
       },
