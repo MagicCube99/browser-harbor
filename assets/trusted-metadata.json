@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797551815,
+  "generatedAt": 1797594166,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,45 +29,45 @@
     },
     {
       "target": "brave",
-      "version": "1.102.71",
+      "version": "1.103.51",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.102.71-win32-x64.zip",
+        "fileName": "brave-v1.103.51-win32-x64.zip",
         "format": "zip",
-        "size": 266343089,
+        "size": 268090100,
         "integrity": {
           "algorithm": "sha256",
-          "value": "049d7844bc577891a3ebe4da90aaa7044796082a3838cfa1c2ca943319e5d7b0"
+          "value": "8d6eaa5cc2e60be2857ef0c3a09464dd93409f7aa2ea821ee36774e92cc2d393"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.102.71/brave-v1.102.71-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.103.51/brave-v1.103.51-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.102.71",
-      "publishedAt": "2026-12-17T05:13:00Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.103.51",
+      "publishedAt": "2026-12-18T05:10:10Z"
     },
     {
       "target": "catsxp",
-      "version": "159.6.12.3",
+      "version": "160.6.12.4",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_release_159_6_12_3.zip",
+        "fileName": "portable_x64_release_160_6_12_4.zip",
         "format": "zip",
-        "size": 244500326,
+        "size": 246112734,
         "integrity": {
           "algorithm": "sha256",
-          "value": "9a45594deaa5b30a307d59d31409f32fd4f21fa36676efd5d4bd85eb3812f4fb"
+          "value": "31e310f605ab0689f28d26bd5aafd175247333ee6df7916baa892627aff5e59a"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_3.zip",
-          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_159_6_12_3.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_160_6_12_4.zip",
+          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_160_6_12_4.zip"
         ],
         "signatureUrl": null
       },
@@ -256,27 +256,27 @@
     },
     {
       "target": "helium",
-      "version": "0.23.3.1",
+      "version": "0.23.4.1",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "helium_0.23.3.1_x64-windows.zip",
+        "fileName": "helium_0.23.4.1_x64-windows.zip",
         "format": "zip",
-        "size": 203283455,
+        "size": 203330761,
         "integrity": {
           "algorithm": "sha256",
-          "value": "c15ef04fb082269d57d801b2e9641f3c465f2d861af6e6ab03c4c27457b374b4"
+          "value": "62efd7189eb74c92493050660934dfdd51e1bd83a2343a3f3d38e5eebaacbb25"
         },
         "urls": [
-          "https://github.com/imputnet/helium-windows/releases/download/0.23.3.1/helium_0.23.3.1_x64-windows.zip"
+          "https://github.com/imputnet/helium-windows/releases/download/0.23.4.1/helium_0.23.4.1_x64-windows.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/imputnet/helium-windows/releases/tag/0.23.3.1",
-      "publishedAt": "2026-12-16T15:22:02Z"
+      "source": "https://github.com/imputnet/helium-windows/releases/tag/0.23.4.1",
+      "publishedAt": "2026-12-18T11:12:30Z"
     },
     {
       "target": "iceweasel",
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.1.4087.61",
+      "version": "8.3.4191.57",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.1.4087.61.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.57.x64.exe",
         "format": "sevenzip",
-        "size": 146559912,
+        "size": 160093096,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5f897427cb9caee96751b8b4a08eefb83898008fb5d9ad7e5d1323a1b4b55179"
+          "value": "9a224cb8c98c86e4e4281faa2c00fa554bbb526c88b5691dc1ae6933342b7ee5"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.1.4087.61.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.57.x64.exe"
         ],
         "signatureUrl": null
       },
@@ -568,27 +568,27 @@
     },
     {
       "target": "zen",
-      "version": "1.26b",
+      "version": "1.27b",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
         "fileName": "zen.installer.exe",
         "format": "sevenzip",
-        "size": 121201008,
+        "size": 113814416,
         "integrity": {
           "algorithm": "sha256",
-          "value": "e56c9805ceacc0758cc9640b12ec93f8adfc75db82c7c8f918af773677418846"
+          "value": "bc05cf0804a07588e155ebe148a7b7382b1b458aab5466c7ff6e88efcf4815e4"
         },
         "urls": [
-          "https://github.com/zen-browser/desktop/releases/download/1.26b/zen.installer.exe"
+          "https://github.com/zen-browser/desktop/releases/download/1.27b/zen.installer.exe"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/zen-browser/desktop/releases/tag/1.26b",
-      "publishedAt": "2026-12-10T13:19:53Z"
+      "source": "https://github.com/zen-browser/desktop/releases/tag/1.27b",
+      "publishedAt": "2026-12-18T11:35:39Z"
     }
   ],
   "chromePlus": {
