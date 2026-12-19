@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797630927,
+  "generatedAt": 1797659292,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -381,15 +381,15 @@
       "cpuBuild": "sse3",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "Thorium_SSE3_159.0.8154.74.zip",
+        "fileName": "Thorium_LEGACY_SSE3_159.0.8154.74.zip",
         "format": "zip",
-        "size": 382016476,
+        "size": 385397052,
         "integrity": {
           "algorithm": "sha256",
-          "value": "76f728f129b1eb3e87f5396e853c07a64c1b0b350a8f4207707c05bbc4bd46cf"
+          "value": "fb71cd6745f41281a14bd3edfd00cd3d63719e20a6a96ae11d53ede1db2d1d1b"
         },
         "urls": [
-          "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_SSE3_159.0.8154.74.zip"
+          "https://github.com/gz83/thorium/releases/download/M159.0.8154.74/Thorium_LEGACY_SSE3_159.0.8154.74.zip"
         ],
         "signatureUrl": null
       },
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.57",
+      "version": "8.3.4191.64",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.57.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.64.x64.exe",
         "format": "sevenzip",
-        "size": 160093096,
+        "size": 160167848,
         "integrity": {
           "algorithm": "sha256",
-          "value": "9a224cb8c98c86e4e4281faa2c00fa554bbb526c88b5691dc1ae6933342b7ee5"
+          "value": "952e1563de5f34b1769d0516a85c4708c73b5eec4e64b5a793370031f7d4ba1f"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.57.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.64.x64.exe"
         ],
         "signatureUrl": null
       },
