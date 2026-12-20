@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797777284,
+  "generatedAt": 1797792918,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -520,44 +520,44 @@
     },
     {
       "target": "ungoogled_chromium",
-      "version": "159.0.8154.58",
+      "version": "159.0.8154.107",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "ungoogled-chromium_159.0.8154.58-1.1_windows_x64.zip",
+        "fileName": "ungoogled-chromium_159.0.8154.107-1.1_windows_x64.zip",
         "format": "zip",
-        "size": 207323007,
+        "size": 207251687,
         "integrity": {
           "algorithm": "sha256",
-          "value": "2d0d7967644adf1c96c668bb998fef14ff631c7cfc6ccd9af451a7dd49326d83"
+          "value": "0d30d70c942aa8a9443174f472743bbad57592904d546ef0c9d6b642341979a5"
         },
         "urls": [
-          "https://github.com/ungoogled-software/ungoogled-chromium-windows/releases/download/159.0.8154.58-1.1/ungoogled-chromium_159.0.8154.58-1.1_windows_x64.zip"
+          "https://github.com/ungoogled-software/ungoogled-chromium-windows/releases/download/159.0.8154.107-1.1/ungoogled-chromium_159.0.8154.107-1.1_windows_x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/ungoogled-software/ungoogled-chromium-windows/releases/tag/159.0.8154.58-1.1",
-      "publishedAt": "2026-12-12T16:11:18Z"
+      "source": "https://github.com/ungoogled-software/ungoogled-chromium-windows/releases/tag/159.0.8154.107-1.1",
+      "publishedAt": "2026-12-20T16:14:40Z"
     },
     {
       "target": "vivaldi",
-      "version": "8.1.4087.61",
+      "version": "8.3.4191.57",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.1.4087.61.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.57.x64.exe",
         "format": "sevenzip",
-        "size": 146559912,
+        "size": 160093096,
         "integrity": {
           "algorithm": "sha256",
-          "value": "5f897427cb9caee96751b8b4a08eefb83898008fb5d9ad7e5d1323a1b4b55179"
+          "value": "9a224cb8c98c86e4e4281faa2c00fa554bbb526c88b5691dc1ae6933342b7ee5"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.1.4087.61.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.57.x64.exe"
         ],
         "signatureUrl": null
       },
