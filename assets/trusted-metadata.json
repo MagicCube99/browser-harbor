@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797817041,
+  "generatedAt": 1797837909,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.103.51",
+      "version": "1.103.52",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.103.51-win32-x64.zip",
+        "fileName": "brave-v1.103.52-win32-x64.zip",
         "format": "zip",
-        "size": 268090100,
+        "size": 268047808,
         "integrity": {
           "algorithm": "sha256",
-          "value": "8d6eaa5cc2e60be2857ef0c3a09464dd93409f7aa2ea821ee36774e92cc2d393"
+          "value": "47b9b7e18a34c3925dd00be71ec5c373c11733ee79b9ee6f50f3684e59240e1e"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.103.51/brave-v1.103.51-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.103.52/brave-v1.103.52-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.103.51",
-      "publishedAt": "2026-12-18T05:10:10Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.103.52",
+      "publishedAt": "2026-12-21T05:10:53Z"
     },
     {
       "target": "catsxp",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "160.6.12.5.1",
+      "version": "160.6.12.5.2",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_160_6_12_5_1.zip",
+        "fileName": "portable_x64_beta_160_6_12_5_2.zip",
         "format": "zip",
-        "size": 246126178,
+        "size": 246126163,
         "integrity": {
           "algorithm": "sha256",
-          "value": "ccda06af346eb8324394bc14d44021252377df18de37cb9f85c86b05e5c9e75c"
+          "value": "e6643ef17e4cd5ca7e267929e96983abae89cef3ea676e524bfa7e3c7b2c35ba"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_1.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_2.zip"
         ],
         "signatureUrl": null
       },
@@ -362,7 +362,7 @@
         "size": null,
         "integrity": {
           "algorithm": "sha256",
-          "value": "87acdc00f6b22f90efbc9f0f84063187ee8222fcc953d695672874fef745f974"
+          "value": "4992686fb92db7d8f38d863c8f0a3e582b82ddbcea1bc13fbeefef1fd50d986e"
         },
         "urls": [
           "https://sourceforge.net/projects/skykakapo/files/162.0.1/skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z/download"
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.45",
+      "version": "8.1.4087.61",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
+        "fileName": "Vivaldi.8.1.4087.61.x64.exe",
         "format": "sevenzip",
-        "size": 160154352,
+        "size": 146559912,
         "integrity": {
           "algorithm": "sha256",
-          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
+          "value": "5f897427cb9caee96751b8b4a08eefb83898008fb5d9ad7e5d1323a1b4b55179"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.1.4087.61.x64.exe"
         ],
         "signatureUrl": null
       },
