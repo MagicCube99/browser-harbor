@@ -199,8 +199,20 @@ impl InstallService {
                 program_unit.pop();
             }
         }
-        if target != TargetId::Turbo {
-            for path in &protected {
+        if !is_within(root, &program_unit) {
+            return Err(InstallError::ProgramOutsideRoot);
+        }
+        let flat_native_root = matches!(target.spec().placement, ProgramPlacement::NativePackage)
+            && same_path(&program_unit, root);
+        for path in &protected {
+            if flat_native_root {
+                if same_path(path, &program_unit) {
+                    return Err(InstallError::DataInsideProgram);
+                }
+                if !same_path(&program, &program_unit) {
+                    ensure_not_inside(path, &program)?;
+                }
+            } else if target != TargetId::Turbo {
                 ensure_not_inside(path, &program_unit)?;
             }
         }
@@ -646,6 +658,13 @@ fn install_native_package(
         preserve_turbo_legacy_data(browser_root, &browser_root.join("App"))?;
     }
     // Legacy program trees remain until a later, explicit cleanup; never move user data during preparation.
+    let final_program = destination.join(
+        relative_executable
+            .parent()
+            .ok_or(InstallError::ExecutableNotFound)?,
+    );
+    let flat_wrapped_root =
+        layout.package_prefix.is_some() && same_path(&destination, browser_root);
     if layout.package_prefix.is_some() {
         for directory in [
             Some(data_directory),
@@ -655,7 +674,16 @@ fn install_native_package(
         .into_iter()
         .flatten()
         {
-            ensure_not_inside(directory, &destination)?;
+            if flat_wrapped_root {
+                ensure_flat_native_data_safe(
+                    &destination,
+                    &final_program,
+                    &staging_package,
+                    directory,
+                )?;
+            } else {
+                ensure_not_inside(directory, &destination)?;
+            }
         }
     }
 
@@ -677,11 +705,6 @@ fn install_native_package(
     )?;
     // Prepared runtime files already implement version-aware INI preservation.
     let preserved_root_files = &[];
-    let final_program = destination.join(
-        relative_executable
-            .parent()
-            .ok_or(InstallError::ExecutableNotFound)?,
-    );
     native::configure_app_launcher(
         staged_program,
         &final_program,
@@ -860,7 +883,10 @@ fn commit_native_package(
         let overlaps_data = directory_name_matches(destination, data_directory, name)
             || cache_directory
                 .is_some_and(|cache| directory_name_matches(destination, cache, name));
-        if overlaps_data && find_executable(&staging.join(name), target).is_ok() {
+        if overlaps_data
+            && (target.spec().layout.package_prefix.is_some()
+                || find_executable(&staging.join(name), target).is_ok())
+        {
             return Err(rollback_error(
                 &mut transaction,
                 InstallError::DataInsideProgram,
@@ -1085,16 +1111,38 @@ fn is_reserved_root_entry(name: &std::ffi::OsStr) -> bool {
     let name = name.to_string_lossy();
     matches!(
         name.to_ascii_lowercase().as_str(),
-        "data" | "cache" | "profile" | "profiles" | "backups"
+        "data" | "cache" | "profile" | "profiles" | "portabledata" | "backups"
     ) || name.starts_with(".pbm-")
 }
 
 fn directory_name_matches(root: &Path, candidate: &Path, name: &std::ffi::OsStr) -> bool {
-    candidate
-        .strip_prefix(root)
-        .ok()
-        .and_then(|relative| relative.components().next())
-        .is_some_and(|component| component.as_os_str().eq_ignore_ascii_case(name))
+    strip_prefix_windows(&normalize_path(root), &normalize_path(candidate))
+        .and_then(|relative| {
+            relative
+                .components()
+                .next()
+                .map(|c| c.as_os_str().to_os_string())
+        })
+        .is_some_and(|component| component.eq_ignore_ascii_case(name))
+}
+
+fn strip_prefix_windows(prefix: &Path, path: &Path) -> Option<PathBuf> {
+    let prefix = prefix.components().collect::<Vec<_>>();
+    let path = path.components().collect::<Vec<_>>();
+    if prefix.len() > path.len()
+        || !prefix.iter().zip(&path).all(|(left, right)| {
+            left.as_os_str()
+                .to_string_lossy()
+                .eq_ignore_ascii_case(&right.as_os_str().to_string_lossy())
+        })
+    {
+        return None;
+    }
+    let mut relative = PathBuf::new();
+    for component in &path[prefix.len()..] {
+        relative.push(component.as_os_str());
+    }
+    Some(relative)
 }
 
 fn copy_missing_tree(source: &Path, destination: &Path) -> Result<(), InstallError> {
@@ -1514,6 +1562,38 @@ fn preserve_turbo_legacy_data(
         let source = program_directory.join(source_name);
         if source.is_dir() {
             copy_missing_tree(&source, &browser_root.join(target_name))?;
+        }
+    }
+    Ok(())
+}
+
+fn same_path(left: &Path, right: &Path) -> bool {
+    normalize_path(left)
+        .to_string_lossy()
+        .trim_end_matches(['\\', '/'])
+        .eq_ignore_ascii_case(
+            normalize_path(right)
+                .to_string_lossy()
+                .trim_end_matches(['\\', '/']),
+        )
+}
+
+fn ensure_flat_native_data_safe(
+    destination: &Path,
+    final_program: &Path,
+    staging: &Path,
+    directory: &Path,
+) -> Result<(), InstallError> {
+    if same_path(directory, destination) {
+        return Err(InstallError::DataInsideProgram);
+    }
+    if !same_path(final_program, destination) {
+        ensure_not_inside(directory, final_program)?;
+    }
+    for entry in fs::read_dir(staging).map_err(|source| io_error(staging, source))? {
+        let entry = entry.map_err(|source| io_error(staging, source))?;
+        if directory_name_matches(destination, directory, &entry.file_name()) {
+            return Err(InstallError::DataInsideProgram);
         }
     }
     Ok(())
@@ -2880,5 +2960,143 @@ mod tests {
         let startup = fs::read_to_string(root.join("App/StartupParm.txt")).unwrap();
         assert!(startup.contains("--user-data-dir="), "{startup}");
         assert!(startup.contains(r"\Profiles"), "{startup}");
+    }
+
+    #[test]
+    fn flat_root_skykakapo_update_replaces_program_and_preserves_portable_data() {
+        let directory = tempdir().unwrap();
+        let archive = directory.path().join("skykakapo.zip");
+        let file = File::create(&archive).unwrap();
+        let mut writer = ZipWriter::new(file);
+        for (name, bytes) in [
+            ("skykakapo/skykakapo.exe", fake_x64_exe()),
+            ("skykakapo/tmemutil.dll", b"new-tmemutil-dll".to_vec()),
+            (
+                "skykakapo/tmemutil.ini",
+                b"[General]\r\nPortable=0\r\nPortableDataPath=PortableData\r\n".to_vec(),
+            ),
+            ("skykakapo/browser/omni.ja", b"new-omni".to_vec()),
+        ] {
+            writer
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(&bytes).unwrap();
+        }
+        writer.finish().unwrap();
+
+        let root = directory.path().join("SkyKakapo");
+        let data = root.join("PortableData");
+        fs::create_dir_all(root.join("browser")).unwrap();
+        fs::create_dir_all(data.join("AppData/SkyKakapo")).unwrap();
+        fs::create_dir_all(data.join("default")).unwrap();
+        fs::write(root.join("skykakapo.exe"), fake_x64_exe()).unwrap();
+        fs::write(root.join("tmemutil.dll"), b"old-tmemutil-dll").unwrap();
+        fs::write(
+            root.join("tmemutil.ini"),
+            "[General]\r\nPortable=1\r\nPortableDataPath=PortableData\r\nCreateCrashDump=1\r\n",
+        )
+        .unwrap();
+        fs::write(root.join("browser/omni.ja"), b"old-omni").unwrap();
+        fs::write(
+            data.join("AppData/SkyKakapo/profiles.ini"),
+            "[General]\r\nStartWithLastProfile=1\r\n",
+        )
+        .unwrap();
+        fs::write(data.join("default/places.sqlite"), b"keep bookmarks").unwrap();
+
+        let mut config = crate::domain::settings::TargetConfig::for_target(TargetId::SkyKakapo);
+        config.browser_root = Some(root.clone());
+        config.browser_directory = Some(root.clone());
+        config.set_user_data_dir(TargetId::SkyKakapo, Some(data.clone()));
+        assert_eq!(
+            InstallService::prepare_retry(TargetId::SkyKakapo, &config).unwrap(),
+            0
+        );
+
+        let mut descriptor = release("160.0", &archive);
+        descriptor.target = TargetId::SkyKakapo;
+        descriptor.placement = ProgramPlacement::NativePackage;
+        let mut install = request(descriptor, &archive, &root);
+        install.browser_directory = Some(root.clone());
+        install.data_directory = Some(data.clone());
+        install.profile_directory = Some(data.clone());
+
+        let receipt = InstallService::install(install).unwrap();
+
+        assert_eq!(receipt.browser_directory, root);
+        assert_eq!(receipt.data_directory, data);
+        assert!(!root.join("App").exists());
+        assert_eq!(
+            fs::read(root.join("tmemutil.dll")).unwrap(),
+            b"new-tmemutil-dll"
+        );
+        assert_eq!(fs::read(root.join("browser/omni.ja")).unwrap(), b"new-omni");
+        assert_eq!(
+            fs::read(data.join("default/places.sqlite")).unwrap(),
+            b"keep bookmarks"
+        );
+        assert_eq!(
+            fs::read_to_string(data.join("AppData/SkyKakapo/profiles.ini")).unwrap(),
+            "[General]\r\nStartWithLastProfile=1\r\n"
+        );
+        let ini = fs::read_to_string(root.join("tmemutil.ini")).unwrap();
+        assert!(ini.contains("Portable=1"), "{ini}");
+        assert!(ini.contains("PortableDataPath=PortableData"), "{ini}");
+        assert!(ini.contains("CreateCrashDump=1"), "{ini}");
+    }
+
+    #[test]
+    fn flat_root_skykakapo_rejects_data_equal_to_root_or_overlapping_package_entry() {
+        let directory = tempdir().unwrap();
+        let archive = directory.path().join("skykakapo.zip");
+        let file = File::create(&archive).unwrap();
+        let mut writer = ZipWriter::new(file);
+        for (name, bytes) in [
+            ("skykakapo/skykakapo.exe", fake_x64_exe()),
+            ("skykakapo/tmemutil.dll", b"dll".to_vec()),
+            ("skykakapo/browser/omni.ja", b"new-omni".to_vec()),
+        ] {
+            writer
+                .start_file(name, SimpleFileOptions::default())
+                .unwrap();
+            writer.write_all(&bytes).unwrap();
+        }
+        writer.finish().unwrap();
+
+        let root = directory.path().join("SkyKakapo");
+        fs::create_dir_all(root.join("browser")).unwrap();
+        fs::write(root.join("browser/omni.ja"), b"old-omni").unwrap();
+
+        let mut same_dir_config =
+            crate::domain::settings::TargetConfig::for_target(TargetId::SkyKakapo);
+        same_dir_config.browser_root = Some(root.clone());
+        same_dir_config.browser_directory = Some(root.clone());
+        same_dir_config.set_user_data_dir(TargetId::SkyKakapo, Some(root.clone()));
+        assert!(matches!(
+            InstallService::prepare_retry(TargetId::SkyKakapo, &same_dir_config),
+            Err(super::InstallError::DataInsideProgram)
+        ));
+
+        let mut descriptor = release("160.0", &archive);
+        descriptor.target = TargetId::SkyKakapo;
+        descriptor.placement = ProgramPlacement::NativePackage;
+        let mut same_dir_install = request(descriptor.clone(), &archive, &root);
+        same_dir_install.browser_directory = Some(root.clone());
+        same_dir_install.data_directory = Some(root.clone());
+        same_dir_install.profile_directory = Some(root.clone());
+        assert!(matches!(
+            InstallService::install(same_dir_install),
+            Err(super::InstallError::DataInsideProgram)
+        ));
+
+        let mut overlap_install = request(descriptor, &archive, &root);
+        overlap_install.browser_directory = Some(root.clone());
+        overlap_install.data_directory = Some(root.join("browser"));
+        overlap_install.profile_directory = Some(root.join("browser"));
+        assert!(matches!(
+            InstallService::install(overlap_install),
+            Err(super::InstallError::DataInsideProgram)
+        ));
+        assert_eq!(fs::read(root.join("browser/omni.ja")).unwrap(), b"old-omni");
     }
 }
