@@ -171,7 +171,7 @@ mod tests {
         assert_eq!(shortcut, root.path().join("Chrome.lnk"));
         assert!(fs::metadata(&shortcut).unwrap().len() > 0);
         let (target, _) = read_shortcut(&shortcut);
-        assert_eq!(target, executable.to_string_lossy());
+        assert_same_path(&target, &executable);
     }
 
     #[test]
@@ -190,14 +190,22 @@ mod tests {
 
         let shortcut = create_browser_shortcut(root.path(), "Chrome", &first).unwrap();
         let (initial_target, initial_working_dir) = read_shortcut(&shortcut);
-        assert_eq!(initial_target, first.to_string_lossy());
-        assert_eq!(initial_working_dir, first_dir.to_string_lossy());
+        assert_same_path(&initial_target, &first);
+        assert_same_path(&initial_working_dir, &first_dir);
 
         create_browser_shortcut(root.path(), "Chrome", &second).unwrap();
 
         let (target, working_dir) = read_shortcut(&shortcut);
-        assert_eq!(target, second.to_string_lossy());
-        assert_eq!(working_dir, second_dir.to_string_lossy());
+        assert_same_path(&target, &second);
+        assert_same_path(&working_dir, &second_dir);
+    }
+
+    fn assert_same_path(actual: &str, expected: &Path) {
+        // Canonicalize both sides so 8.3 short names (for example on CI runners)
+        // and long names compare as the same path.
+        let actual = fs::canonicalize(actual).unwrap();
+        let expected = fs::canonicalize(expected).unwrap();
+        assert_eq!(actual, expected);
     }
 
     fn read_shortcut(shortcut: &Path) -> (String, String) {
