@@ -9,7 +9,7 @@
 //! two processes sharing one config directory may interleave bytes, which is acceptable
 //! and carries no security consequence.
 
-use super::{policy::DownloadPolicy, speed::SwitchDecision};
+use super::{ServiceError, policy::DownloadPolicy, speed::SwitchDecision};
 use serde::Serialize;
 use std::{
     fs::OpenOptions,
@@ -101,6 +101,19 @@ impl Status {
     }
 }
 
+#[derive(Clone, Debug, Serialize)]
+struct FailureRecord {
+    kind: String,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    host: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    bytes: Option<u64>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    expected_sha256: Option<String>,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    actual_sha256: Option<String>,
+}
+
 #[derive(Serialize)]
 struct Record<'a> {
     ts: u64,
@@ -111,6 +124,8 @@ struct Record<'a> {
     switches: u64,
     status: &'a str,
     reason: &'a str,
+    #[serde(skip_serializing_if = "Option::is_none")]
+    failure: Option<FailureRecord>,
 }
 
 /// Per-attempt diagnostics. A fresh instance is created for each measured attempt so
@@ -123,17 +138,27 @@ pub(super) struct DownloadDiagnostics {
     reprobes: AtomicU64,
     switches: AtomicU64,
     reason: Mutex<Reason>,
+    failure: Mutex<Option<FailureRecord>>,
 }
 impl DownloadDiagnostics {
     pub(super) fn new(directory: PathBuf, policy: DownloadPolicy) -> Self {
+        Self::with_policy(directory, policy.canonical_name())
+    }
+
+    pub(super) fn for_artifact(directory: PathBuf) -> Self {
+        Self::with_policy(directory, "artifact_failure")
+    }
+
+    fn with_policy(directory: PathBuf, policy: &'static str) -> Self {
         Self {
             directory,
-            policy: policy.canonical_name(),
+            policy,
             started: Instant::now(),
             http_requests: AtomicU64::new(0),
             reprobes: AtomicU64::new(0),
             switches: AtomicU64::new(0),
             reason: Mutex::new(Reason::None),
+            failure: Mutex::new(None),
         }
     }
     /// One application-layer request send; redirects followed inside reqwest are not
@@ -158,6 +183,36 @@ impl DownloadDiagnostics {
             *last = reason;
         }
     }
+    pub(super) fn failure(&self, error: &ServiceError, host: Option<&str>, bytes: Option<u64>) {
+        let (kind, expected_sha256, actual_sha256) = match error {
+            ServiceError::HashMismatch { expected, actual } => (
+                "hash_mismatch".to_owned(),
+                Some(expected.clone()),
+                Some(actual.clone()),
+            ),
+            ServiceError::SizeMismatch { .. } => ("size_mismatch".to_owned(), None, None),
+            ServiceError::Status { .. } => ("http_status".to_owned(), None, None),
+            ServiceError::Transport { .. } | ServiceError::Network(_) => {
+                ("transport".to_owned(), None, None)
+            }
+            ServiceError::InvalidRange => ("invalid_range".to_owned(), None, None),
+            _ => return,
+        };
+        if let Ok(mut failure) = self.failure.lock() {
+            *failure = Some(FailureRecord {
+                kind,
+                host: host.map(|value| value.to_owned()),
+                bytes,
+                expected_sha256,
+                actual_sha256,
+            });
+        }
+    }
+
+    pub(super) fn has_failure(&self) -> bool {
+        self.failure.lock().is_ok_and(|failure| failure.is_some())
+    }
+
     /// Appends one line. Every failure is ignored: diagnostics never change the outcome.
     pub(super) fn finish(&self, status: Status) {
         let record = Record {
@@ -173,6 +228,7 @@ impl DownloadDiagnostics {
                 .lock()
                 .map_or(Reason::None, |reason| *reason)
                 .as_str(),
+            failure: self.failure.lock().ok().and_then(|failure| failure.clone()),
         };
         let Ok(mut line) = serde_json::to_string(&record) else {
             return;

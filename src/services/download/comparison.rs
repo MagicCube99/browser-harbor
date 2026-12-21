@@ -268,9 +268,18 @@ async fn transfer(
         .await?;
         let mut last = ServiceError::AllCandidatesFailed;
         let mut complete = false;
+        let mut final_host = None;
         for url in order {
             match downloader
-                .try_download(url, artifact, &mut part, hosts, progress)
+                .try_download(
+                    url,
+                    artifact,
+                    &mut part,
+                    hosts,
+                    progress,
+                    None,
+                    &mut final_host,
+                )
                 .await
             {
                 Ok(()) => {
