@@ -356,17 +356,96 @@ pub fn relocate(
         remap_path(old_root, new_root, config.profile_directory.as_deref());
     relocated.cache_directory = remap_path(old_root, new_root, config.cache_directory.as_deref());
 
-    let program = relocated
+    let primary_program = relocated
         .browser_directory
-        .as_deref()
+        .clone()
         .ok_or_else(|| RelocationError::ExecutableNotFound(new_root.to_path_buf()))?;
-    let executable = locate_executable(target, program)
-        .map_err(|_| RelocationError::ExecutableNotFound(program.to_path_buf()))?;
+    let candidates = relocation_program_candidates(target, Some(&primary_program), new_root);
+    let (program, executable) = candidates
+        .into_iter()
+        .find_map(|candidate| {
+            locate_executable(target, &candidate)
+                .ok()
+                .map(|executable| (candidate, executable))
+        })
+        .ok_or(RelocationError::ExecutableNotFound(primary_program))?;
     if !is_pe_x64(&executable).unwrap_or(false) {
         return Err(RelocationError::InvalidExecutable(executable));
     }
-    validate_relocation_identity(target, &inspect_program_identity(target, program))?;
+    validate_relocation_identity(target, &inspect_program_identity(target, &program))?;
+    relocated.browser_directory = Some(program.clone());
+
+    let data_was_root_scoped = match (old_root, config.data_directory.as_deref()) {
+        (_, None) => true,
+        (Some(old_root), Some(data)) => strip_prefix_windows(old_root, data).is_some(),
+        (None, Some(_)) => false,
+    };
+    if target == TargetId::SkyKakapo
+        && data_was_root_scoped
+        && !relocated
+            .data_directory
+            .as_deref()
+            .is_some_and(Path::is_dir)
+        && let Some(detected_data) = detect_skykakapo_data_directory(&program, new_root)
+    {
+        relocated.set_user_data_dir(target, Some(detected_data));
+    }
     Ok(relocated)
+}
+
+fn relocation_program_candidates(
+    target: TargetId,
+    remapped_program: Option<&Path>,
+    new_root: &Path,
+) -> Vec<PathBuf> {
+    let mut candidates: Vec<PathBuf> = Vec::new();
+    let mut push_unique = |candidate: PathBuf| {
+        if !candidates
+            .iter()
+            .any(|existing| same_path(existing, &candidate))
+        {
+            candidates.push(candidate);
+        }
+    };
+    if let Some(remapped) = remapped_program {
+        push_unique(remapped.to_path_buf());
+    }
+    let layout = target.spec().layout;
+    push_unique(
+        layout
+            .program
+            .map_or_else(|| new_root.to_path_buf(), |program| new_root.join(program)),
+    );
+    if let Some(prefix) = layout.package_prefix {
+        let unwrapped = layout
+            .program
+            .and_then(|program| Path::new(program).strip_prefix(prefix).ok())
+            .unwrap_or_else(|| Path::new(""));
+        let candidate = if unwrapped.as_os_str().is_empty() {
+            new_root.to_path_buf()
+        } else {
+            new_root.join(unwrapped)
+        };
+        push_unique(candidate);
+    }
+    candidates
+}
+
+fn detect_skykakapo_data_directory(program: &Path, new_root: &Path) -> Option<PathBuf> {
+    let (text, _) = read_ini(&program.join("tmemutil.ini")).ok()?;
+    let general = ini_section_entries(&text, "general");
+    let portable_enabled = ini_value(&general, "Portable").is_some_and(|value| value.trim() == "1");
+    let data_value = ini_value(&general, "PortableDataPath")?;
+    let resolved = resolve_runtime_path(&data_value, program)?;
+    if !is_strictly_within(new_root, &resolved) || same_path(&resolved, program) {
+        return None;
+    }
+    (portable_enabled || resolved.is_dir()).then_some(resolved)
+}
+
+fn is_strictly_within(root: &Path, candidate: &Path) -> bool {
+    strip_prefix_windows(&normalize_path(root), &normalize_path(candidate))
+        .is_some_and(|relative| !relative.as_os_str().is_empty())
 }
 
 fn validate_relocation_identity(
@@ -1265,5 +1344,143 @@ mod tests {
             "detail: {}",
             program_item.detail
         );
+    }
+
+    #[test]
+    fn relocation_finds_flat_root_skykakapo_and_adopts_tmemutil_portable_data() {
+        let directory = tempdir().unwrap();
+        let old_root = directory.path().join("DefaultSkyKakapo");
+        let new_root = directory.path().join("SkyKakapo");
+        fs::create_dir_all(new_root.join("PortableData")).unwrap();
+        fs::copy(
+            std::env::current_exe().unwrap(),
+            new_root.join("skykakapo.exe"),
+        )
+        .unwrap();
+        fs::write(
+            new_root.join("application.ini"),
+            "[App]\r\nVersion=160.0\r\n",
+        )
+        .unwrap();
+        fs::write(new_root.join("tmemutil.dll"), b"dll").unwrap();
+        fs::write(
+            new_root.join("tmemutil.ini"),
+            "[General]\r\nPortable=1\r\nPortableDataPath=PortableData\r\n",
+        )
+        .unwrap();
+
+        let mut config = TargetConfig::for_target(TargetId::SkyKakapo);
+        config.browser_root = Some(old_root);
+        config.derive_paths_from_root(TargetId::SkyKakapo);
+
+        let relocated = relocate(TargetId::SkyKakapo, &config, &new_root).unwrap();
+
+        assert_eq!(relocated.browser_root, Some(new_root.clone()));
+        assert_eq!(relocated.browser_directory, Some(new_root.clone()));
+        assert_eq!(
+            relocated.data_directory,
+            Some(new_root.join("PortableData"))
+        );
+        assert_eq!(
+            relocated.profile_directory,
+            Some(new_root.join("PortableData"))
+        );
+        let report = inspect(TargetId::SkyKakapo, &relocated);
+        assert_eq!(
+            report.state,
+            HealthState::Healthy,
+            "items={:?}",
+            report.items
+        );
+    }
+
+    #[test]
+    fn relocation_prefers_app_directory_and_supports_flat_to_app_switch() {
+        let directory = tempdir().unwrap();
+        let old_root = directory.path().join("OldSkyKakapo");
+        let new_root = directory.path().join("NewSkyKakapo");
+        fs::create_dir_all(new_root.join("App")).unwrap();
+        fs::create_dir_all(new_root.join("Profiles")).unwrap();
+        fs::copy(
+            std::env::current_exe().unwrap(),
+            new_root.join("App/skykakapo.exe"),
+        )
+        .unwrap();
+
+        let mut flat_config = TargetConfig::for_target(TargetId::SkyKakapo);
+        flat_config.browser_root = Some(old_root.clone());
+        flat_config.browser_directory = Some(old_root.clone());
+        flat_config.data_directory = Some(old_root.join("Profiles"));
+        flat_config.profile_directory = Some(old_root.join("Profiles"));
+
+        let relocated = relocate(TargetId::SkyKakapo, &flat_config, &new_root).unwrap();
+
+        assert_eq!(relocated.browser_root, Some(new_root.clone()));
+        assert_eq!(relocated.browser_directory, Some(new_root.join("App")));
+        assert_eq!(relocated.data_directory, Some(new_root.join("Profiles")));
+    }
+
+    #[test]
+    fn relocation_keeps_external_data_and_ignores_stale_tmemutil_path() {
+        let directory = tempdir().unwrap();
+        let old_root = directory.path().join("OldSkyKakapo");
+        let new_root = directory.path().join("NewSkyKakapo");
+        let external_data = directory.path().join("ExternalData");
+        fs::create_dir_all(&new_root).unwrap();
+        fs::create_dir_all(&external_data).unwrap();
+        fs::copy(
+            std::env::current_exe().unwrap(),
+            new_root.join("skykakapo.exe"),
+        )
+        .unwrap();
+        fs::write(
+            new_root.join("tmemutil.ini"),
+            format!(
+                "[General]\r\nPortable=1\r\nPortableDataPath={}\r\n",
+                old_root.join("Profiles").display()
+            ),
+        )
+        .unwrap();
+
+        let mut root_scoped = TargetConfig::for_target(TargetId::SkyKakapo);
+        root_scoped.browser_root = Some(old_root.clone());
+        root_scoped.derive_paths_from_root(TargetId::SkyKakapo);
+        let relocated = relocate(TargetId::SkyKakapo, &root_scoped, &new_root).unwrap();
+        assert_eq!(relocated.data_directory, Some(new_root.join("Profiles")));
+
+        fs::write(
+            new_root.join("tmemutil.ini"),
+            "[General]\r\nPortable=1\r\nPortableDataPath=PortableData\r\n",
+        )
+        .unwrap();
+        let mut external_config = TargetConfig::for_target(TargetId::SkyKakapo);
+        external_config.browser_root = Some(old_root);
+        external_config.derive_paths_from_root(TargetId::SkyKakapo);
+        external_config.set_user_data_dir(TargetId::SkyKakapo, Some(external_data.clone()));
+        let relocated = relocate(TargetId::SkyKakapo, &external_config, &new_root).unwrap();
+        assert_eq!(relocated.data_directory, Some(external_data.clone()));
+        assert_eq!(relocated.profile_directory, Some(external_data));
+    }
+
+    #[test]
+    fn relocation_finds_flat_root_zen_core_directory() {
+        let directory = tempdir().unwrap();
+        let old_root = directory.path().join("OldZen");
+        let new_root = directory.path().join("NewZen");
+        fs::create_dir_all(new_root.join("core")).unwrap();
+        fs::copy(
+            std::env::current_exe().unwrap(),
+            new_root.join("core/zen.exe"),
+        )
+        .unwrap();
+
+        let mut config = TargetConfig::for_target(TargetId::Zen);
+        config.browser_root = Some(old_root);
+        config.derive_paths_from_root(TargetId::Zen);
+
+        let relocated = relocate(TargetId::Zen, &config, &new_root).unwrap();
+
+        assert_eq!(relocated.browser_root, Some(new_root.clone()));
+        assert_eq!(relocated.browser_directory, Some(new_root.join("core")));
     }
 }

@@ -76,6 +76,12 @@ pub async fn resolve_skykakapo(
     }
     let html = http.get_text(SKYKAKAPO_HOME).await?;
     let parsed = parse_skykakapo(&html)?;
+    let listing_url = format!(
+        "https://sourceforge.net/projects/skykakapo/files/{}/",
+        parsed.version
+    );
+    let listing_html = http.get_text(&listing_url).await?;
+    let parsed = corroborate_skykakapo_sourceforge(&parsed, &listing_html)?;
     Ok(ReleaseDescriptor {
         target: TargetId::SkyKakapo,
         version: parsed.version,
@@ -291,7 +297,7 @@ pub fn verify_librewolf_artifact_signature(
         .any(|subkey| signature.verify(subkey, content).is_ok()))
 }
 
-#[derive(Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, PartialEq, Eq)]
 struct WebsiteArtifact {
     version: String,
     file_name: String,
@@ -415,31 +421,113 @@ fn parse_forge_release(releases: &[ForgeRelease]) -> Result<ForgeArtifact, Provi
 }
 
 fn parse_skykakapo(html: &str) -> Result<WebsiteArtifact, ProviderError> {
+    let heading_pattern =
+        Regex::new(r#"(?is)<h4>\s*<a[^>]*>\s*SkyKakapo\s+([0-9.]+)([^<]*)</a>\s*</h4>"#)
+            .map_err(|error| ProviderError::Parse(error.to_string()))?;
     let file_pattern =
         Regex::new(r#"skykakapo-([0-9.]+)-[A-Za-z0-9._-]+\.win64-sse3[A-Za-z0-9._-]*\.7z"#)
             .map_err(|error| ProviderError::Parse(error.to_string()))?;
-    let hash_pattern = Regex::new(r"(?i)SHA256</abbr>:\s*([0-9a-f]{64})")
+    let hash_pattern = Regex::new(r"(?i)SHA256</abbr>:\s*<a\b[^>]*>([0-9a-f]{64})</a>")
         .map_err(|error| ProviderError::Parse(error.to_string()))?;
-    let file_capture = file_pattern
-        .captures(html)
-        .ok_or(ProviderError::NoCompatibleAsset)?;
-    let file_name = file_capture[0].to_owned();
-    let version = file_capture[1].to_owned();
-    let sha256 = hash_pattern
-        .captures(html)
-        .map(|capture| capture[1].to_ascii_lowercase())
-        .ok_or(ProviderError::NoCompatibleAsset)?;
-    let url =
-        format!("https://sourceforge.net/projects/skykakapo/files/{version}/{file_name}/download");
-    Ok(WebsiteArtifact {
-        version,
-        file_name,
-        url: url.clone(),
-        sha256,
-        urls: vec![url],
-    })
+    let href_pattern = Regex::new(r#"(?i)\bhref\s*=\s*["']([^"']+)["']"#)
+        .map_err(|error| ProviderError::Parse(error.to_string()))?;
+    for heading in heading_pattern.captures_iter(html) {
+        let Some(heading_match) = heading.get(0) else {
+            continue;
+        };
+        let version = heading[1].to_owned();
+        if !heading[2].trim().is_empty() {
+            continue;
+        }
+        let section_end = heading_pattern
+            .captures_iter(&html[heading_match.end()..])
+            .find_map(|next| {
+                next.get(0)
+                    .map(|matched| heading_match.end() + matched.start())
+            })
+            .unwrap_or(html.len());
+        let section = &html[heading_match.end()..section_end];
+        let Some(file_capture) = file_pattern.captures(section) else {
+            continue;
+        };
+        if file_capture[1] != version {
+            continue;
+        }
+        let Some(href) = href_pattern.captures_iter(section).find_map(|capture| {
+            let href = capture.get(1)?.as_str();
+            let parsed_href = Url::parse(href).ok()?;
+            let is_stable = parsed_href
+                .path_segments()
+                .is_some_and(|segments| segments.into_iter().any(|segment| segment == version));
+            is_stable.then(|| href.to_owned())
+        }) else {
+            return Err(ProviderError::NoCompatibleAsset);
+        };
+        let Some(sha256) = hash_pattern
+            .captures(section)
+            .map(|capture| capture[1].to_ascii_lowercase())
+        else {
+            return Err(ProviderError::NoCompatibleAsset);
+        };
+        let file_name = file_capture[0].to_owned();
+        let parsed_url = Url::parse(&href).map_err(|_| ProviderError::NoCompatibleAsset)?;
+        if parsed_url.scheme() != "https"
+            || !matches!(
+                parsed_url.host_str(),
+                Some("sourceforge.net" | "downloads.sourceforge.net")
+            )
+        {
+            return Err(ProviderError::NoCompatibleAsset);
+        }
+        return Ok(WebsiteArtifact {
+            version,
+            file_name,
+            url: href.clone(),
+            sha256,
+            urls: vec![href],
+        });
+    }
+    Err(ProviderError::NoCompatibleAsset)
 }
 
+fn corroborate_skykakapo_sourceforge(
+    artifact: &WebsiteArtifact,
+    html: &str,
+) -> Result<WebsiteArtifact, ProviderError> {
+    let pattern = Regex::new(
+        r#"(?is)net\.sf\.files\s*=\s*\{\s*\"[^\"]+\":\s*\{\s*\"name\":\"([^\"]+)\".*?\"path\":\"/([^\"]+)\".*?\"download_url\":\"([^\"]+)\".*?\"sha256\":\"([0-9a-f]{64})\".*?\}\s*\}"#,
+    )
+    .map_err(|error| ProviderError::Parse(error.to_string()))?;
+    let Some(capture) = pattern.captures(html) else {
+        return Err(ProviderError::NoCompatibleAsset);
+    };
+    let listed_file = &capture[1];
+    let listed_path = &capture[2];
+    let listed_url = &capture[3];
+    let listed_sha256 = &capture[4];
+    // The official page links the version folder; the SourceForge listing carries
+    // the direct file URL that must be used for the actual artifact download.
+    let expected_download_url = if artifact.url.ends_with("/download") {
+        artifact.url.clone()
+    } else {
+        format!(
+            "{}/{}/download",
+            artifact.url.trim_end_matches('/'),
+            artifact.file_name
+        )
+    };
+    if listed_file != artifact.file_name
+        || listed_path != artifact.version
+        || listed_url != expected_download_url
+        || !listed_sha256.eq_ignore_ascii_case(&artifact.sha256)
+    {
+        return Err(ProviderError::NoCompatibleAsset);
+    }
+    let mut corroborated = artifact.clone();
+    corroborated.url = listed_url.to_owned();
+    corroborated.urls = vec![listed_url.to_owned()];
+    Ok(corroborated)
+}
 fn parse_turbo(script: &str) -> Result<WebsiteArtifact, ProviderError> {
     let version_pattern = Regex::new(r#"ver\s*:\s*['"]([^'"]+)['"]"#)
         .map_err(|error| ProviderError::Parse(error.to_string()))?;
@@ -575,8 +663,8 @@ mod tests {
     use base64::{Engine, engine::general_purpose::STANDARD};
 
     use super::{
-        parse_catsxp, parse_librewolf, parse_skykakapo, parse_turbo, parse_turbo_changelog,
-        parse_vivaldi, prefer_newer_turbo,
+        WebsiteArtifact, corroborate_skykakapo_sourceforge, parse_catsxp, parse_librewolf,
+        parse_skykakapo, parse_turbo, parse_turbo_changelog, parse_vivaldi, prefer_newer_turbo,
     };
 
     fn encode_catsxp(url: &str) -> String {
@@ -636,11 +724,148 @@ mod tests {
 
     #[test]
     fn skykakapo_parser_extracts_name_version_and_hash() {
-        let html = r#"<a>skykakapo-158.0.1-2026102011.en-US.win64-sse3-cspgo.7z</a>
-<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: 2609eea734321e0001fced49895c9d61e366f0410fedc76603a0d74597ae498f</li>"#;
-        let parsed = parse_skykakapo(html).unwrap();
+        let url = "https://sourceforge.net/projects/skykakapo/files/158.0.1/skykakapo-158.0.1-2026102011.en-US.win64-sse3-cspgo.7z/download";
+        let html = format!(
+            r#"<h4><a>SkyKakapo 158.0.1</a></h4><a href="{url}">skykakapo-158.0.1-2026102011.en-US.win64-sse3-cspgo.7z</a>
+<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: <a href="https://www.virustotal.com/gui/file/2609eea734321e0001fced49895c9d61e366f0410fedc76603a0d74597ae498f">2609eea734321e0001fced49895c9d61e366f0410fedc76603a0d74597ae498f</a></li>
+<h4><a>SkyKakapo 159.0.1</a></h4><a href="https://sourceforge.net/projects/skykakapo/files/159.0.1/other.7z/download">skykakapo-159.0.1-2026112011.en-US.win64-sse3-cspgo.7z</a>"#
+        );
+        let parsed = parse_skykakapo(&html).unwrap();
         assert_eq!(parsed.version, "158.0.1");
-        assert!(parsed.url.starts_with("https://sourceforge.net/"));
+        assert_eq!(parsed.url, url);
+    }
+
+    #[test]
+    fn skykakapo_parser_selects_stable_entry_not_later_test1_hash() {
+        let stable_url = "https://sourceforge.net/projects/skykakapo/files/162.0.1/skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z/download";
+        let stable_hash = "4992686fb92db7d8f38d863c8f0a3e582b82ddbcea1bc13fbeefef1fd50d986e";
+        let test1_url = "https://sourceforge.net/projects/skykakapo/files/162.0.1-test1/skykakapo-162.0.1-2026121616.en-US.win64-sse3-cspgo.7z/download";
+        let test1_hash = "936757fa4c5e4ed0bbdff6616bdbfb446cfab1b4ad2848eea4f093b5da2ff9cf";
+        let html = format!(
+            r#"<h4><a>SkyKakapo 162.0.1</a></h4>
+<a href="{stable_url}">skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z</a>
+<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: <a href="https://www.virustotal.com/gui/file/{stable_hash}">{stable_hash}</a></li>
+<h4><a>SkyKakapo 162.0.1 TEST1</a></h4>
+<a href="{test1_url}">skykakapo-162.0.1-2026121616.en-US.win64-sse3-cspgo.7z</a>
+<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: <a href="https://www.virustotal.com/gui/file/{test1_hash}">{test1_hash}</a></li>"#
+        );
+
+        let parsed = parse_skykakapo(&html).unwrap();
+        assert_eq!(parsed.url, stable_url);
+        assert_eq!(parsed.sha256, stable_hash);
+        assert_ne!(parsed.sha256, test1_hash);
+    }
+
+    #[test]
+    fn skykakapo_parser_rejects_stable_entry_without_hash_instead_of_falling_through() {
+        let html = r#"<h4><a>SkyKakapo 162.0.1</a></h4>
+<a href="https://sourceforge.net/projects/skykakapo/files/162.0.1/skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z/download">skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z</a>
+<h4><a>SkyKakapo 162.0.1 TEST1</a></h4>
+<a href="https://sourceforge.net/projects/skykakapo/files/162.0.1-test1/skykakapo-162.0.1-2026121616.en-US.win64-sse3-cspgo.7z/download">skykakapo-162.0.1-2026121616.en-US.win64-sse3-cspgo.7z</a>
+<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: <a href="https://www.virustotal.com/gui/file/936757fa4c5e4ed0bbdff6616bdbfb446cfab1b4ad2848eea4f093b5da2ff9cf">936757fa4c5e4ed0bbdff6616bdbfb446cfab1b4ad2848eea4f093b5da2ff9cf</a></li>"#;
+        assert!(parse_skykakapo(html).is_err());
+    }
+
+    #[test]
+    fn skykakapo_parser_rejects_package_without_real_download_link() {
+        let html = r#"<h4><a>SkyKakapo 158.0.1</a></h4>
+<!-- skykakapo-158.0.1-2026102011.en-US.win64-sse3-cspgo.7z -->
+<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: <a href="https://www.virustotal.com/gui/file/2609eea734321e0001fced49895c9d61e366f0410fedc76603a0d74597ae498f">2609eea734321e0001fced49895c9d61e366f0410fedc76603a0d74597ae498f</a></li>"#;
+        assert!(parse_skykakapo(html).is_err());
+    }
+
+    #[test]
+    fn skykakapo_parser_pairs_each_filename_with_the_following_hash() {
+        let html = r#"<h4><a>SkyKakapo 158.0.1</a></h4>
+<a href="https://sourceforge.net/projects/skykakapo/files/158.0.1/stable-custom-path.7z/download">skykakapo-158.0.1-2026102011.en-US.win64-sse3-cspgo.7z</a>
+<li><abbr>SHA256</abbr>: <a href="https://virustotal.com/1">1111111111111111111111111111111111111111111111111111111111111111</a></li>
+<h4><a>SkyKakapo 159.0.1</a></h4>
+<a href="https://sourceforge.net/projects/skykakapo/files/159.0.1/other-custom-path.7z/download">skykakapo-159.0.1-2026112011.en-US.win64-sse3-cspgo.7z</a>
+<li><abbr>SHA256</abbr>: <a href="https://virustotal.com/2">2222222222222222222222222222222222222222222222222222222222222222</a></li>"#;
+        let parsed = parse_skykakapo(html).unwrap();
+        assert_eq!(
+            parsed.file_name,
+            "skykakapo-158.0.1-2026102011.en-US.win64-sse3-cspgo.7z"
+        );
+        assert_eq!(parsed.sha256, "1".repeat(64));
+    }
+    #[test]
+    fn skykakapo_parser_pairs_real_page_entries_without_crossing_sections() {
+        let html = r#"<h4><a id="SK162">SkyKakapo 162.0.1</a></h4>
+<!-- skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z -->
+<a href="https://sourceforge.net/projects/skykakapo/files/162.0.1/">SkyKakapo 162.0.1</a>
+<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: <a href="https://www.virustotal.com/gui/file/4992686fb92db7d8f38d863c8f0a3e582b82ddbcea1bc13fbeefef1fd50d986e">4992686fb92db7d8f38d863c8f0a3e582b82ddbcea1bc13fbeefef1fd50d986e</a></li>
+<h4><a id="SK162_TEST1">SkyKakapo 162.0.1 TEST1</a></h4>
+<!-- skykakapo-162.0.1-2026121616.en-US.win64-sse3-cspgo-test1.7z -->
+<a href="https://sourceforge.net/projects/skykakapo/files/162.0.1-test1/">SkyKakapo 162.0.1 TEST1</a>
+<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: <a href="https://www.virustotal.com/gui/file/936757fa4c5e4ed0bbdff6616bdbfb446cfab1b4ad2848eea4f093b5da2ff9cf">936757fa4c5e4ed0bbdff6616bdbfb446cfab1b4ad2848eea4f093b5da2ff9cf</a></li>
+<h4><a id="TMOZDLL_RELEASE_TMEMUTIL">Memory Utility</a></h4>
+<a href="../software/mozilla/tmozdll/tmemutil-20231004-x64.7z">tmemutil-20231004-x64.7z</a>
+<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: 87acdc00f6b22f90efbc9f0f84063187ee8222fcc953d695672874fef745f974</li>"#;
+        let parsed = parse_skykakapo(html).unwrap();
+        assert_eq!(parsed.version, "162.0.1");
+        assert_eq!(
+            parsed.file_name,
+            "skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z"
+        );
+        assert_eq!(
+            parsed.sha256,
+            "4992686fb92db7d8f38d863c8f0a3e582b82ddbcea1bc13fbeefef1fd50d986e"
+        );
+    }
+
+    #[test]
+    fn skykakapo_sourceforge_listing_must_match_official_metadata() {
+        let artifact = WebsiteArtifact {
+            version: "162.0.1".to_owned(),
+            file_name: "skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z".to_owned(),
+            url: "https://sourceforge.net/projects/skykakapo/files/162.0.1/skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z/download".to_owned(),
+            sha256: "4992686fb92db7d8f38d863c8f0a3e582b82ddbcea1bc13fbeefef1fd50d986e".to_owned(),
+            urls: vec![],
+        };
+        let listing = r#"net.sf.files = {"skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z":{"name":"skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z","path":"/162.0.1","download_url":"https://sourceforge.net/projects/skykakapo/files/162.0.1/skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z/download","url":"/projects/skykakapo/files/162.0.1/skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z/","sha1":"cc76ac9dfd85b06938b17ee7c0b92a6c9792fe97","md5":"bc34b44c6bf671dc78d41919cfdd80aa","sha256":"4992686fb92db7d8f38d863c8f0a3e582b82ddbcea1bc13fbeefef1fd50d986e","downloadable":true}};"#;
+        assert!(corroborate_skykakapo_sourceforge(&artifact, listing).is_ok());
+        assert!(
+            corroborate_skykakapo_sourceforge(&artifact, &listing.replace("4992686", "936757f"))
+                .is_err()
+        );
+    }
+
+    #[test]
+    fn skykakapo_official_folder_link_is_corroborated_into_direct_download_url() {
+        let stable_hash = "4992686fb92db7d8f38d863c8f0a3e582b82ddbcea1bc13fbeefef1fd50d986e";
+        let folder_url = "https://sourceforge.net/projects/skykakapo/files/162.0.1/";
+        let direct_url = "https://sourceforge.net/projects/skykakapo/files/162.0.1/skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z/download";
+        let html = format!(
+            r#"<h4><a id="SK162">SkyKakapo 162.0.1</a></h4>
+<!-- skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z -->
+<a href="{folder_url}">SkyKakapo 162.0.1</a>
+<li><abbr title="Secure Hash Algorithm 256">SHA256</abbr>: <a href="https://www.virustotal.com/gui/file/{stable_hash}">{stable_hash}</a></li>
+<h4><a id="SK162_TEST1">SkyKakapo 162.0.1 TEST1</a></h4>"#
+        );
+        let listing = format!(
+            r#"net.sf.files = {{"skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z":{{"name":"skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z","path":"/162.0.1","download_url":"{direct_url}","url":"/projects/skykakapo/files/162.0.1/skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z/","full_path":"162.0.1/skykakapo-162.0.1-2026121513.en-US.win64-sse3-cspgo.7z","sha1":"cc76ac9dfd85b06938b17ee7c0b92a6c9792fe97","md5":"bc34b44c6bf671dc78d41919cfdd80aa","sha256":"{stable_hash}","downloadable":true}}}};"#
+        );
+        let parsed = parse_skykakapo(&html).unwrap();
+        assert_eq!(parsed.url, folder_url);
+        let corroborated = corroborate_skykakapo_sourceforge(&parsed, &listing).unwrap();
+        assert_eq!(corroborated.url, direct_url);
+        assert_eq!(corroborated.urls, vec![direct_url.to_owned()]);
+        assert_eq!(corroborated.sha256, stable_hash);
+        assert!(
+            corroborate_skykakapo_sourceforge(
+                &parsed,
+                &listing.replace("sha256\":\"4992686", "sha256\":\"4992687")
+            )
+            .is_err()
+        );
+        assert!(
+            corroborate_skykakapo_sourceforge(
+                &parsed,
+                &listing.replace("2026121513", "2026121616")
+            )
+            .is_err()
+        );
     }
 
     #[test]

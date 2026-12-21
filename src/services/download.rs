@@ -151,6 +151,11 @@ impl Downloader {
         } else if artifact.size.is_some_and(|size| retained > size) {
             part.reset()?;
         }
+        let sky_diagnostics = self
+            .diagnostics_dir
+            .as_ref()
+            .filter(|_| is_skykakapo_artifact(artifact))
+            .map(|directory| diagnostics::DownloadDiagnostics::for_artifact(directory.clone()));
         let candidates = UrlRouter::candidates(artifact, network)?;
         let direct_hosts = accelerator_hosts(network);
         let retained = part.len()?;
@@ -220,14 +225,24 @@ impl Downloader {
             }
         };
         let mut last_error = None;
+        let mut last_host = None;
         for url in candidates {
             if self.cancellation.load(Ordering::Relaxed) {
                 part.close(false);
                 return Err(ServiceError::Cancelled);
             }
             let observed_url = url.clone();
+            let final_host = &mut last_host;
             match self
-                .try_download(url, artifact, &mut part, &direct_hosts, &mut progress)
+                .try_download(
+                    url.clone(),
+                    artifact,
+                    &mut part,
+                    &direct_hosts,
+                    &mut progress,
+                    sky_diagnostics.as_ref(),
+                    final_host,
+                )
                 .await
             {
                 Ok(()) => {
@@ -235,6 +250,7 @@ impl Downloader {
                     return part.publish(&cached, artifact, Some(&self.cancellation));
                 }
                 Err(error) => {
+                    let failure_bytes = part.len().ok();
                     if matches!(error, ServiceError::Cancelled) {
                         part.close(false);
                         return Err(error);
@@ -250,15 +266,26 @@ impl Downloader {
                         part.close(false);
                         return Err(error);
                     }
+                    if let Some(diagnostics) = &sky_diagnostics {
+                        diagnostics.failure(&error, last_host.as_deref(), failure_bytes);
+                    }
                     last_error = Some(error);
+                    last_host = url.host_str().map(str::to_owned);
                 }
             }
         }
         let error = last_error.unwrap_or(ServiceError::AllCandidatesFailed);
+        if let Some(diagnostics) = &sky_diagnostics {
+            if !diagnostics.has_failure() {
+                diagnostics.failure(&error, last_host.as_deref(), part.len().ok());
+            }
+            diagnostics.finish(diagnostics::Status::Failed);
+        }
         part.close(false);
         Err(error)
     }
 
+    #[allow(clippy::too_many_arguments)]
     async fn try_download(
         &self,
         url: reqwest::Url,
@@ -266,6 +293,8 @@ impl Downloader {
         part: &mut PartialDownload,
         direct_hosts: &HashSet<String>,
         progress: &mut impl FnMut(DownloadProgress),
+        diagnostics: Option<&diagnostics::DownloadDiagnostics>,
+        final_host: &mut Option<String>,
     ) -> Result<(), ServiceError> {
         let mut last_error = ServiceError::AllCandidatesFailed;
         let mut full_retry_used = false;
@@ -295,6 +324,9 @@ impl Downloader {
                 request = request.header(RANGE, format!("bytes={offset}-"));
             }
             let mirror = url_uses_accelerator(&url, direct_hosts);
+            if let Some(diagnostics) = diagnostics {
+                diagnostics.request();
+            }
             let result = tokio::select! {
                 biased;
                 _ = wait_for_cancellation(&self.cancellation) => return Err(ServiceError::Cancelled),
@@ -311,6 +343,7 @@ impl Downloader {
                 Err(error) => return Err(error),
             };
             let status = response.status();
+            *final_host = response.url().host_str().map(str::to_owned);
             if status.as_u16() == 206
                 && (offset == 0 || !valid_content_range(&response, offset, artifact.size))
             {
@@ -808,6 +841,14 @@ pub(super) fn verify_open_file_with_cancel(
         }
     }
     Ok(())
+}
+
+fn is_skykakapo_artifact(artifact: &Artifact) -> bool {
+    artifact
+        .file_name
+        .to_ascii_lowercase()
+        .starts_with("skykakapo-")
+        && matches!(artifact.integrity, Some(Integrity::Sha256(_)))
 }
 
 fn safe_file_name(name: &str) -> String {
@@ -1879,6 +1920,41 @@ mod tests {
         assert!(!diagnostics.contains(directory.path().to_string_lossy().as_ref()));
     }
 
+    #[tokio::test]
+    async fn skykakapo_hash_mismatch_writes_redacted_failure_diagnostics() {
+        let bytes = b"unexpected SkyKakapo payload";
+        let url = serve_once(bytes.to_vec(), "200 OK");
+        let directory = tempdir().unwrap();
+        let mut release = artifact(url.clone(), bytes);
+        release.file_name = "skykakapo-158.0.1-test.win64-sse3.7z".to_owned();
+        release.integrity = Some(Integrity::Sha256("0".repeat(64)));
+        let downloader = Downloader::new(
+            reqwest::Client::new(),
+            directory.path().to_path_buf(),
+            Arc::new(AtomicBool::new(false)),
+        )
+        .with_diagnostics(Some(directory.path().to_path_buf()));
+
+        assert!(matches!(
+            downloader
+                .download(&release, &NetworkSettings::default(), |_| {})
+                .await,
+            Err(crate::services::ServiceError::HashMismatch { .. })
+        ));
+        let content = fs::read_to_string(directory.path().join("download-policy.jsonl")).unwrap();
+        let value: serde_json::Value = serde_json::from_str(content.trim_end()).unwrap();
+        assert_eq!(value["status"], "failed");
+        assert_eq!(value["failure"]["kind"], "hash_mismatch");
+        assert_eq!(value["failure"]["host"], "127.0.0.1");
+        assert_eq!(value["failure"]["bytes"], bytes.len() as u64);
+        assert_eq!(value["failure"]["expected_sha256"], "0".repeat(64));
+        assert_eq!(
+            value["failure"]["actual_sha256"],
+            hex::encode(Sha256::digest(bytes))
+        );
+        assert!(!content.contains(url.as_str()));
+        assert!(!content.contains(directory.path().to_string_lossy().as_ref()));
+    }
     #[tokio::test]
     async fn below_floor_download_never_creates_policy_diagnostics() {
         let bytes = b"small body".to_vec();

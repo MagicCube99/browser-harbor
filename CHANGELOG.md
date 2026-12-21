@@ -2,6 +2,11 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.11 — 2026-12-21
+
+- Fixed SkyKakapo Stable downloads repeatedly failing integrity verification: official release information is now cross-checked with the matching SourceForge version directory for the file name, download URL, and SHA-256 before the verified artifact is downloaded; strict integrity verification remains unchanged.
+- Fixed relocating and updating existing flat-root SkyKakapo installations (for example `D:\Program Files\SkyKakapo`) while preserving their existing data directory; fresh installations continue to use the default `App\Profiles` layout.
+
 ## v0.9.10 — 2026-12-17
 
 - Updated signature-verification dependencies to address a potential timing side-channel vulnerability (CVE-2023-49092); browser download, integrity verification, and installation behavior remain unchanged.
