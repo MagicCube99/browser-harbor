@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1798059590,
+  "generatedAt": 1798066085,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -568,27 +568,27 @@
     },
     {
       "target": "zen",
-      "version": "1.27.1b",
+      "version": "1.28b",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
         "fileName": "zen.installer.exe",
         "format": "sevenzip",
-        "size": 120950368,
+        "size": 121100872,
         "integrity": {
           "algorithm": "sha256",
-          "value": "fd6c2a5143868c7600bd6903f1d08c79932c03cb0fad624472586c1d7f0db37e"
+          "value": "5f29eb21ebc749bda9d576b6dc0145c1218dab2ce83c2410ac7c06fff45c2f17"
         },
         "urls": [
-          "https://github.com/zen-browser/desktop/releases/download/1.27.1b/zen.installer.exe"
+          "https://github.com/zen-browser/desktop/releases/download/1.28b/zen.installer.exe"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/zen-browser/desktop/releases/tag/1.27.1b",
-      "publishedAt": "2026-12-19T12:27:28Z"
+      "source": "https://github.com/zen-browser/desktop/releases/tag/1.28b",
+      "publishedAt": "2026-12-23T22:45:41Z"
     }
   ],
   "chromePlus": {
