@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1797980194,
+  "generatedAt": 1798012499,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.103.53",
+      "version": "1.103.54",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.103.53-win32-x64.zip",
+        "fileName": "brave-v1.103.54-win32-x64.zip",
         "format": "zip",
-        "size": 268046877,
+        "size": 268047038,
         "integrity": {
           "algorithm": "sha256",
-          "value": "7b5b06d6e2fe58c7280994c4597a6096c84a3d76b50a97896eae657caa9d6dd0"
+          "value": "2836716b5af071ec4453d8b5607546af2b38f2f2bcc5eb559c553be0298d8400"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.103.53/brave-v1.103.53-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.103.54/brave-v1.103.54-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.103.53",
-      "publishedAt": "2026-12-22T05:10:41Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.103.54",
+      "publishedAt": "2026-12-23T05:12:31Z"
     },
     {
       "target": "catsxp",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "160.6.12.5.3",
+      "version": "160.6.12.5.4",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_160_6_12_5_3.zip",
+        "fileName": "portable_x64_beta_160_6_12_5_4.zip",
         "format": "zip",
-        "size": 246127805,
+        "size": 246138259,
         "integrity": {
           "algorithm": "sha256",
-          "value": "f9cf877813dd6cc62694efa97172dfd5a5c951b4bda10a7fa8fa6a294a953c83"
+          "value": "70cbf1fe066c57b3f7c0558bc47326912c37777a4ea687424030b840a5e2a8df"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_3.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_4.zip"
         ],
         "signatureUrl": null
       },
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.64",
+      "version": "8.3.4191.45",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.64.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.45.x64.exe",
         "format": "sevenzip",
-        "size": 160167848,
+        "size": 160154352,
         "integrity": {
           "algorithm": "sha256",
-          "value": "952e1563de5f34b1769d0516a85c4708c73b5eec4e64b5a793370031f7d4ba1f"
+          "value": "cbe5ea26a0e2c1d5cdc17ccc0bc754c036ea6606dc4eeb4536cba697faba8ba7"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.64.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.45.x64.exe"
         ],
         "signatureUrl": null
       },
