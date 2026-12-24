@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1798075909,
+  "generatedAt": 1798099201,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.103.54",
+      "version": "1.103.55",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.103.54-win32-x64.zip",
+        "fileName": "brave-v1.103.55-win32-x64.zip",
         "format": "zip",
-        "size": 268047038,
+        "size": 268047058,
         "integrity": {
           "algorithm": "sha256",
-          "value": "2836716b5af071ec4453d8b5607546af2b38f2f2bcc5eb559c553be0298d8400"
+          "value": "c6685b727a5c0e1b8de8deb859e2bef85e0c68ee97eb5bda4782155e546387f5"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.103.54/brave-v1.103.54-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.103.55/brave-v1.103.55-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.103.54",
-      "publishedAt": "2026-12-23T05:12:31Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.103.55",
+      "publishedAt": "2026-12-24T05:10:58Z"
     },
     {
       "target": "catsxp",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "160.6.12.5.4",
+      "version": "160.6.12.5.5",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_160_6_12_5_4.zip",
+        "fileName": "portable_x64_beta_160_6_12_5_5.zip",
         "format": "zip",
-        "size": 246138259,
+        "size": 246137442,
         "integrity": {
           "algorithm": "sha256",
-          "value": "70cbf1fe066c57b3f7c0558bc47326912c37777a4ea687424030b840a5e2a8df"
+          "value": "55b7b5895fc8b0d43fef51e45ac0d039d36a199aa975964d267c5cb107719e29"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_4.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_5.zip"
         ],
         "signatureUrl": null
       },
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.64",
+      "version": "8.3.4191.55",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.64.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.55.x64.exe",
         "format": "sevenzip",
-        "size": 160167848,
+        "size": 160093608,
         "integrity": {
           "algorithm": "sha256",
-          "value": "952e1563de5f34b1769d0516a85c4708c73b5eec4e64b5a793370031f7d4ba1f"
+          "value": "a313cf3e2e53b8452a1178f8f47f96d9017fe9f0a6dd4a22283071272f351541"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.64.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.55.x64.exe"
         ],
         "signatureUrl": null
       },
@@ -592,30 +592,30 @@
     }
   ],
   "chromePlus": {
-    "version": "1.20.2",
+    "version": "1.21.0",
     "artifact": {
-      "fileName": "Chrome++_v1.20.2_x86_x64_arm64.7z",
+      "fileName": "Chrome++_v1.21.0_x86_x64_arm64.7z",
       "format": "sevenzip",
-      "size": 358535,
+      "size": 225137,
       "integrity": {
         "algorithm": "sha256",
-        "value": "f5121199dddbff0f89b60e720c30827c2dda14a76280141e3ef851f65e20ab1c"
+        "value": "a14499818e7c59d4c7c28177a845b9582b4c1106cb4adb1a338bfd70d6bba263"
       },
       "urls": [
-        "https://github.com/Bush2021/chrome_plus/releases/download/1.20.2/Chrome%2B%2B_v1.20.2_x86_x64_arm64.7z"
+        "https://github.com/Bush2021/chrome_plus/releases/download/1.21.0/Chrome%2B%2B_v1.21.0_x86_x64_arm64.7z"
       ],
       "signatureUrl": null
     },
     "setdllArtifact": {
       "fileName": "setdll.7z",
       "format": "sevenzip",
-      "size": 448842,
+      "size": 257983,
       "integrity": {
         "algorithm": "sha256",
-        "value": "1061eefd1fe420abf4df6b57ef2c3d02538aa5c727ae17edd8a62341925213f6"
+        "value": "ca82c75a19314e1a4be6147389c23a0d98a347b0a74b59d1d278c99d68c90747"
       },
       "urls": [
-        "https://github.com/Bush2021/chrome_plus/releases/download/1.20.2/setdll.7z"
+        "https://github.com/Bush2021/chrome_plus/releases/download/1.21.0/setdll.7z"
       ],
       "signatureUrl": null
     }
