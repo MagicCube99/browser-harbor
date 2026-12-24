@@ -1,5 +1,4 @@
 //! Scoped measured transfers; the coordinator is the only disk writer.
-use super::diagnostics::{DownloadDiagnostics, Reason};
 use super::*;
 
 fn take_batch_error(
@@ -173,7 +172,6 @@ impl Downloader {
         candidates: Vec<reqwest::Url>,
         direct_hosts: &HashSet<String>,
         progress: &mut impl FnMut(DownloadProgress),
-        diagnostics: Option<&DownloadDiagnostics>,
     ) -> Result<(), ServiceError> {
         use policy::{CandidateLedger, DownloadPolicy};
         use segments::SegmentError;
@@ -181,19 +179,19 @@ impl Downloader {
         let total = artifact.size.ok_or(ServiceError::InvalidRange)?;
         let mut ledger = CandidateLedger::new(candidates, direct_hosts);
         let mut hasher = self.hash_prefix(part, artifact)?;
-        let legacy_startup = self.policy.legacy_startup();
-        let order = if legacy_startup {
-            let no_accelerators = !ledger
-                .urls
-                .iter()
-                .any(|url| url_uses_accelerator(url, direct_hosts));
+        let no_accelerators = !ledger
+            .urls
+            .iter()
+            .any(|url| url_uses_accelerator(url, direct_hosts));
+        let order = if self.policy.legacy_startup()
+            || (no_accelerators && self.policy == DownloadPolicy::MeasuredSequentialTightEtaGate)
+        {
             let urls = if no_accelerators {
                 routes::order_official_candidates(
                     &self.fallback_client,
                     ledger.urls.clone(),
                     artifact.size,
                     &self.cancellation,
-                    diagnostics,
                 )
                 .await?
             } else {
@@ -203,7 +201,6 @@ impl Downloader {
                     direct_hosts,
                     artifact.size,
                     &self.cancellation,
-                    diagnostics,
                 )
                 .await?
             };
@@ -219,7 +216,7 @@ impl Downloader {
             }
             order
         } else {
-            self.measured_order(&mut ledger, direct_hosts, total, diagnostics)
+            self.measured_order(&mut ledger, direct_hosts, total)
                 .await?
         };
         let mut order = std::collections::VecDeque::from(order);
@@ -265,7 +262,6 @@ impl Downloader {
                         mirror,
                         &mut reprobe,
                         progress,
-                        diagnostics,
                     )
                     .await
                 } else {
@@ -278,7 +274,6 @@ impl Downloader {
                         mirror,
                         Some(&mut reprobe),
                         progress,
-                        diagnostics,
                     )
                     .await
                 };
@@ -289,10 +284,6 @@ impl Downloader {
                     Ok(Some(next)) => {
                         #[cfg(test)]
                         self.observations.switches.fetch_add(1, Ordering::Relaxed);
-                        if let Some(diagnostics) = diagnostics {
-                            diagnostics.switch();
-                            diagnostics.reason(Reason::Switch);
-                        }
                         ledger.retire(index);
                         order.retain(|candidate| *candidate != next);
                         order.push_front(next);
@@ -379,7 +370,6 @@ impl Downloader {
         ledger: &mut policy::CandidateLedger,
         direct_hosts: &HashSet<String>,
         total: u64,
-        diagnostics: Option<&DownloadDiagnostics>,
     ) -> Result<Vec<usize>, ServiceError> {
         use routes::{SampleOutcome, SamplingRound};
         use std::time::Instant;
@@ -387,7 +377,7 @@ impl Downloader {
             .filter(|&index| url_uses_accelerator(&ledger.urls[index], direct_hosts))
             .collect();
         let mut queue = accelerated.clone().into_iter();
-        let mut round = SamplingRound::new(total, 3, Duration::from_secs(3), diagnostics);
+        let mut round = SamplingRound::new(total, 3, Duration::from_secs(3));
         let mut measured = std::collections::HashMap::new();
         loop {
             if self.cancellation.load(Ordering::Relaxed) {
@@ -468,7 +458,6 @@ impl Downloader {
         mirror: bool,
         reprobe: &mut ReprobeState<'_>,
         progress: &mut impl FnMut(DownloadProgress),
-        diagnostics: Option<&DownloadDiagnostics>,
     ) -> Result<Option<usize>, segments::SegmentError> {
         use segments::{ByteRange, RequestObservation, SegmentError, fetch_segment};
         use std::{future::Future, pin::Pin, task::Poll, time::Instant};
@@ -496,9 +485,6 @@ impl Downloader {
                 .iter()
                 .zip(&observations)
                 .map(|(&range, observation)| {
-                    if let Some(diagnostics) = diagnostics {
-                        diagnostics.request();
-                    }
                     Some(Box::pin(fetch_segment(
                         client,
                         url,
@@ -599,8 +585,7 @@ impl Downloader {
                             let budget = Duration::from_secs(3)
                                 .saturating_sub(probe_started.elapsed())
                                 .min(Duration::from_millis(1500));
-                            let mut round =
-                                routes::SamplingRound::new(total, 1, budget, diagnostics);
+                            let mut round = routes::SamplingRound::new(total, 1, budget);
                             round.admit(
                                 &self.direct_client,
                                 index,
@@ -613,11 +598,6 @@ impl Downloader {
                         sampling = None;
                         speed.exclude(probe_started.elapsed());
                         let sample = best.take();
-                        if sample.is_none()
-                            && let Some(diagnostics) = diagnostics
-                        {
-                            diagnostics.reason(Reason::ProbeFailed);
-                        }
                         if workers.iter().all(Option::is_none) {
                             // Preserve completed evidence over the synchronous ordered commit.
                             // No sample spans disk work; decide with the post-commit remaining bytes.
@@ -629,20 +609,15 @@ impl Downloader {
                             if reprobe
                                 .ledger
                                 .can_attempt(sample.candidate_index, Instant::now())
-                            {
-                                let decision = speed::should_switch(
+                                && speed::should_switch(
                                     &evidence,
                                     sample.bytes,
                                     sample.elapsed,
                                     probe_started.elapsed(),
                                     None,
-                                );
-                                if let Some(diagnostics) = diagnostics {
-                                    diagnostics.reason(decision.into());
-                                }
-                                if decision.is_switch() {
-                                    return Ok(Some(sample.candidate_index));
-                                }
+                                )
+                            {
+                                return Ok(Some(sample.candidate_index));
                             }
                         }
                     }
@@ -672,17 +647,10 @@ impl Downloader {
                         *reprobe.spent = true;
                         #[cfg(test)]
                         self.observations.reprobes.fetch_add(1, Ordering::Relaxed);
-                        if let Some(diagnostics) = diagnostics {
-                            diagnostics.reprobe();
-                        }
                         frozen = Some(evidence);
                         probe_started = Instant::now();
-                        let mut round = routes::SamplingRound::new(
-                            total,
-                            1,
-                            Duration::from_millis(1500),
-                            diagnostics,
-                        );
+                        let mut round =
+                            routes::SamplingRound::new(total, 1, Duration::from_millis(1500));
                         round.admit(
                             &self.direct_client,
                             index,
@@ -690,8 +658,6 @@ impl Downloader {
                             &self.cancellation,
                         );
                         sampling = Some(round);
-                    } else if let Some(diagnostics) = diagnostics {
-                        diagnostics.reason(Reason::NoAlternative);
                     }
                 }
             }
@@ -719,20 +685,15 @@ impl Downloader {
                 if reprobe
                     .ledger
                     .can_attempt(sample.candidate_index, Instant::now())
-                {
-                    let decision = speed::should_switch(
+                    && speed::should_switch(
                         &evidence,
                         sample.bytes,
                         sample.elapsed,
                         probe_started.elapsed(),
                         None,
-                    );
-                    if let Some(diagnostics) = diagnostics {
-                        diagnostics.reason(decision.into());
-                    }
-                    if decision.is_switch() {
-                        return Ok(Some(sample.candidate_index));
-                    }
+                    )
+                {
+                    return Ok(Some(sample.candidate_index));
                 }
             }
             capable = true;
@@ -751,7 +712,6 @@ impl Downloader {
         mirror: bool,
         mut reprobe: Option<&mut ReprobeState<'_>>,
         progress: &mut impl FnMut(DownloadProgress),
-        diagnostics: Option<&DownloadDiagnostics>,
     ) -> Result<Option<usize>, segments::SegmentError> {
         use segments::SegmentError;
         let failed = SegmentError::Failed;
@@ -762,9 +722,6 @@ impl Downloader {
         let mut request = client.get(url.clone()).header(ACCEPT_ENCODING, "identity");
         if offset > 0 {
             request = request.header(RANGE, format!("bytes={offset}-"));
-        }
-        if let Some(diagnostics) = diagnostics {
-            diagnostics.request();
         }
         let mut response = tokio::select! {
             biased;
@@ -923,12 +880,8 @@ impl Downloader {
                         // Pollution belongs to the round that saw it; the retry is judged
                         // only by chunks that overlap its own window.
                         probe_evidence = ReprobeEvidence::default();
-                        let mut sampling = routes::SamplingRound::new(
-                            total,
-                            2,
-                            Duration::from_secs(3),
-                            diagnostics,
-                        );
+                        let mut sampling =
+                            routes::SamplingRound::new(total, 2, Duration::from_secs(3));
                         for (index, url) in retry {
                             let mirror = reprobe.as_deref().is_some_and(|state| {
                                 url_uses_accelerator(&url, state.direct_hosts)
@@ -947,11 +900,6 @@ impl Downloader {
                     speed.exclude(probe_started.elapsed());
                     let frozen = evidence.take();
                     let sample = probe_evidence.best.take();
-                    if sample.is_none()
-                        && let Some(diagnostics) = diagnostics
-                    {
-                        diagnostics.reason(Reason::ProbeFailed);
-                    }
                     if let (Some(mut frozen), Some(sample), Some(state)) =
                         (frozen, sample, reprobe.as_deref_mut())
                     {
@@ -959,20 +907,15 @@ impl Downloader {
                         if state
                             .ledger
                             .can_attempt(sample.candidate_index, std::time::Instant::now())
-                        {
-                            let decision = speed::should_switch(
+                            && speed::should_switch(
                                 &frozen,
                                 sample.bytes,
                                 sample.elapsed,
                                 probe_started.elapsed(),
                                 eta_gate,
-                            );
-                            if let Some(diagnostics) = diagnostics {
-                                diagnostics.reason(decision.into());
-                            }
-                            if decision.is_switch() {
-                                return Ok(Some(sample.candidate_index));
-                            }
+                            )
+                        {
+                            return Ok(Some(sample.candidate_index));
                         }
                     }
                 }
@@ -1013,19 +956,12 @@ impl Downloader {
                         *state.spent = true;
                         #[cfg(test)]
                         self.observations.reprobes.fetch_add(1, Ordering::Relaxed);
-                        if let Some(diagnostics) = diagnostics {
-                            diagnostics.reprobe();
-                        }
                         slow.remaining = remaining;
                         evidence = Some(slow);
                         probe_started = std::time::Instant::now();
                         probe_evidence = ReprobeEvidence::default();
-                        let mut sampling = routes::SamplingRound::new(
-                            total,
-                            2,
-                            Duration::from_millis(1500),
-                            diagnostics,
-                        );
+                        let mut sampling =
+                            routes::SamplingRound::new(total, 2, Duration::from_millis(1500));
                         reprobe_indices = alternatives.clone();
                         for index in alternatives {
                             let url = state.ledger.urls[index].clone();
@@ -1038,8 +974,6 @@ impl Downloader {
                             sampling.admit(client, index, url, &self.cancellation);
                         }
                         round = Some(sampling);
-                    } else if let Some(diagnostics) = diagnostics {
-                        diagnostics.reason(Reason::NoAlternative);
                     }
                 }
             }
@@ -1165,7 +1099,6 @@ mod tests {
                     .collect(),
                 &HashSet::new(),
                 &mut |_| {},
-                None,
             )
             .await?;
         part.file.seek(SeekFrom::Start(0)).unwrap();
@@ -1255,7 +1188,6 @@ mod tests {
                 false,
                 Some(&mut state),
                 &mut |_| {},
-                None,
             )
             .await;
         assert!(
@@ -1412,7 +1344,6 @@ mod tests {
                     .collect(),
                 &HashSet::from(["127.0.0.1".into()]),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
@@ -1479,7 +1410,6 @@ mod tests {
                     .collect(),
                 &HashSet::from(["127.0.0.1".into()]),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
@@ -1577,7 +1507,6 @@ mod tests {
                     .collect(),
                 &HashSet::from(["127.0.0.1".into()]),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
@@ -1681,7 +1610,6 @@ mod tests {
                     .collect(),
                 &HashSet::from(["127.0.0.1".into()]),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
@@ -1796,7 +1724,6 @@ mod tests {
                     .collect(),
                 &HashSet::from(["127.0.0.1".into()]),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
@@ -1833,8 +1760,8 @@ mod tests {
                 .find_map(|line| line.strip_prefix("range: bytes="));
             let sample = matches!(range, Some("0-0" | "0-65535"));
             if request.starts_with("get /fast ") {
-                // Delay only the one-byte ordering probe so /slow wins startup.
-                if range == Some("0-0") {
+                // Delay the samples so /slow wins the initial throughput ranking.
+                if matches!(range, Some("0-0" | "0-65535")) {
                     std::thread::sleep(Duration::from_millis(150));
                 }
                 respond(&mut socket, &request, &bytes);
@@ -1912,7 +1839,6 @@ mod tests {
                     .collect(),
                 &HashSet::from(["127.0.0.1".into()]),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
@@ -2032,7 +1958,6 @@ mod tests {
                     .collect(),
                 &HashSet::new(),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
@@ -2147,7 +2072,6 @@ mod tests {
                         true,
                         &mut state,
                         &mut |_| {},
-                        None,
                     )
                     .await
             } else {
@@ -2161,7 +2085,6 @@ mod tests {
                         true,
                         Some(&mut state),
                         &mut |_| {},
-                        None,
                     )
                     .await
             };
@@ -2209,7 +2132,7 @@ mod tests {
             PathBuf::new(),
             Arc::new(AtomicBool::new(false)),
         );
-        let mut round = SamplingRound::new(33554432, 2, Duration::from_secs(1), None);
+        let mut round = SamplingRound::new(33554432, 2, Duration::from_secs(1));
         round.admit(
             &downloader.direct_client,
             1,
@@ -2345,7 +2268,6 @@ mod tests {
                 true,
                 Some(&mut state),
                 &mut progress,
-                None,
             ),
             observer
         );
@@ -2441,7 +2363,6 @@ mod tests {
                     .collect(),
                 &HashSet::from(["127.0.0.1".into()]),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
@@ -2474,17 +2395,28 @@ mod tests {
                 .lines()
                 .find_map(|line| line.strip_prefix("range: bytes="));
             if request.starts_with("get /alternative ") {
-                if range == Some("0-0") {
-                    std::thread::sleep(Duration::from_millis(150));
-                } else if range == Some("0-65535") && count.fetch_add(1, Ordering::SeqCst) == 0 {
-                    // Outlast the shared 1.5s round so the first sample is unmeasured.
-                    std::thread::sleep(Duration::from_millis(1600));
-                    return;
+                if range == Some("0-65535") {
+                    match count.fetch_add(1, Ordering::SeqCst) {
+                        0 => {
+                            // Startup: leave this candidate unmeasured so /original starts.
+                            write_all(&mut socket, b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n").unwrap();
+                            return;
+                        }
+                        1 => {
+                            // The first reevaluation must end without a complete sample.
+                            std::thread::sleep(Duration::from_millis(1800));
+                            return;
+                        }
+                        _ => {
+                            // The retry succeeds only with the longer sampling window.
+                            std::thread::sleep(Duration::from_millis(1800));
+                        }
+                    }
                 }
                 respond(&mut socket, &request, &bytes);
                 return;
             }
-            if range == Some("0-0") {
+            if range == Some("0-65535") {
                 respond(&mut socket, &request, &bytes);
                 return;
             }
@@ -2536,15 +2468,14 @@ mod tests {
                     .collect(),
                 &HashSet::from(["127.0.0.1".into()]),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
         let elapsed = started.elapsed();
         assert_eq!(
             samples.load(Ordering::SeqCst),
-            2,
-            "an unmeasured candidate must be retried once with the longer budget (elapsed {elapsed:?})"
+            3,
+            "expected one startup sample, one unmeasured reevaluation, and one longer retry (elapsed {elapsed:?})"
         );
         assert_eq!(downloader.observations.reprobes.load(Ordering::Relaxed), 1);
         assert_eq!(
@@ -2553,7 +2484,7 @@ mod tests {
             "the retried sample must be eligible to switch"
         );
         assert!(
-            elapsed < Duration::from_secs(24),
+            elapsed < Duration::from_secs(30),
             "the single retry must stay bounded (elapsed {elapsed:?})"
         );
         part.file.seek(SeekFrom::Start(0)).unwrap();
@@ -2637,7 +2568,6 @@ mod tests {
                     true,
                     &mut state,
                     &mut |_| {},
-                    None,
                 )
                 .await
                 .unwrap();
@@ -2702,7 +2632,6 @@ mod tests {
                     .collect(),
                 &HashSet::from(["127.0.0.1".into()]),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap();
@@ -2898,7 +2827,6 @@ mod tests {
                     .collect(),
                 &direct_hosts,
                 &mut progress,
-                None,
             ),
             observer
         );
@@ -2960,7 +2888,6 @@ mod tests {
                     .collect(),
                 &HashSet::new(),
                 &mut |_| {},
-                None,
             )
             .await
             .unwrap_err();
@@ -2970,6 +2897,101 @@ mod tests {
             seen.lock().unwrap().len(),
             3,
             "completed second slot must not dispatch a third segment"
+        );
+    }
+
+    #[tokio::test]
+    async fn startup_rate_limit_does_not_block_official_fallback_to_same_origin() {
+        let body = Arc::new(vec![73; 16 * 1024 * 1024]);
+        let bytes = body.clone();
+        let server = TestServer::start(move |mut socket| {
+            let request = String::from_utf8(read_request(&mut socket).unwrap())
+                .unwrap()
+                .to_ascii_lowercase();
+            if request.starts_with("get /official ") {
+                let address = socket.local_addr().unwrap();
+                let header = format!("HTTP/1.1 302 Found\r\nLocation: http://{address}/asset\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                let _ = write_all(&mut socket, header.as_bytes());
+            } else if request.lines().any(|line| line == "x-test-route: official") {
+                respond(&mut socket, &request, &bytes);
+            } else {
+                let _ = write_all(&mut socket, b"HTTP/1.1 429 Too Many Requests\r\nRetry-After: 60\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+            }
+        }).unwrap();
+        let directory = tempfile::tempdir().unwrap();
+        let direct = reqwest::Client::builder().no_proxy().build().unwrap();
+        let fallback = reqwest::Client::builder()
+            .no_proxy()
+            .default_headers(reqwest::header::HeaderMap::from_iter([(
+                reqwest::header::HeaderName::from_static("x-test-route"),
+                reqwest::header::HeaderValue::from_static("official"),
+            )]))
+            .build()
+            .unwrap();
+        let downloader = Downloader::with_fallback_clients(
+            direct,
+            fallback,
+            directory.path().into(),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let artifact = artifact(
+            &body,
+            vec![
+                format!("http://{}/asset", server.address()),
+                format!("http://localhost:{}/official", server.address().port()),
+            ],
+        );
+        let mut part = PartialDownload::open(directory.path(), &artifact).unwrap();
+        let prefix = 37;
+        part.file.write_all(&body[..prefix]).unwrap();
+        downloader
+            .download_measured(
+                &artifact,
+                &mut part,
+                artifact
+                    .urls
+                    .iter()
+                    .map(|url| reqwest::Url::parse(url).unwrap())
+                    .collect(),
+                &HashSet::from(["127.0.0.1".into()]),
+                &mut |_| {},
+            )
+            .await
+            .expect("official route must resume despite the direct path's Retry-After");
+        assert_eq!(part.len().unwrap(), body.len() as u64);
+    }
+
+    #[tokio::test]
+    async fn startup_prefers_responsive_official_cdn_when_there_are_no_accelerators() {
+        let body = Arc::new(vec![51; 16 * 1024 * 1024]);
+        let bytes = body.clone();
+        let primary_requested = Arc::new(AtomicBool::new(false));
+        let primary = primary_requested.clone();
+        let server = TestServer::start(move |mut socket| {
+            let request = String::from_utf8(read_request(&mut socket).unwrap())
+                .unwrap()
+                .to_ascii_lowercase();
+            if request.starts_with("get /first ") {
+                if request.lines().any(|line| line == "range: bytes=0-0") {
+                    let _ = write_all(&mut socket, b"HTTP/1.1 503 Service Unavailable\r\nContent-Length: 0\r\nConnection: close\r\n\r\n");
+                    return;
+                }
+                primary.store(true, Ordering::Relaxed);
+            }
+            respond(&mut socket, &request, &bytes);
+        }).unwrap();
+        let base = format!("http://{}", server.address());
+        let payload = measured(
+            &body,
+            vec![format!("{base}/first"), format!("{base}/second")],
+            DownloadPolicy::MeasuredSequentialTightEtaGate,
+        )
+        .await
+        .unwrap();
+        assert_eq!(payload, *body);
+        assert!(
+            !primary_requested.load(Ordering::Relaxed),
+            "the failed startup probe must not receive the formal download"
         );
     }
 
@@ -3003,7 +3025,7 @@ mod tests {
         .collect();
         let mut ledger = policy::CandidateLedger::new(urls, &hosts);
         let order = downloader
-            .measured_order(&mut ledger, &hosts, 33554432, None)
+            .measured_order(&mut ledger, &hosts, 33554432)
             .await
             .unwrap();
         assert_eq!(order.last(), Some(&4));
@@ -3046,7 +3068,7 @@ mod tests {
             &hosts,
         );
         downloader
-            .measured_order(&mut ledger, &hosts, 33554432, None)
+            .measured_order(&mut ledger, &hosts, 33554432)
             .await
             .unwrap();
         ledger.cool_origin(0, std::time::Instant::now(), Duration::from_secs(60));
@@ -3100,7 +3122,6 @@ mod tests {
                         .collect(),
                     &HashSet::new(),
                     &mut |_| {},
-                    None,
                 )
                 .await
                 .unwrap();
@@ -3188,7 +3209,6 @@ mod tests {
                     !hosts.is_empty(),
                     Some(&mut state),
                     &mut |_| {},
-                    None,
                 )
                 .await
                 .unwrap();
@@ -3251,7 +3271,6 @@ mod tests {
                         false,
                         None,
                         &mut |_| {},
-                        None,
                     )
                     .await
             };
@@ -3343,7 +3362,6 @@ mod tests {
                         .collect(),
                     &HashSet::new(),
                     &mut |_| {},
-                    None,
                 )
                 .await;
             assert!(matches!(result, Err(ServiceError::Io { .. })), "{result:?}");

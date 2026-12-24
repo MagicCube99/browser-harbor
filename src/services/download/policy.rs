@@ -1,5 +1,5 @@
 //! Per-call candidate budget; transport observations never alter artifact identity.
-use crate::services::ServiceError;
+use crate::services::{ServiceError, http::url_uses_accelerator};
 use reqwest::Url;
 use std::{
     collections::HashSet,
@@ -29,9 +29,6 @@ pub(super) enum DownloadPolicy {
     MeasuredPairs,
 }
 
-/// Canonical diagnostics name for the production combination policy.
-pub(super) const COMBINATION_POLICY_NAME: &str = "measured_sequential_tight_eta";
-
 /// Byte floor for entering the measured path. The experimental combination uses a 16 MiB
 /// floor so a 20 MiB remainder still runs; every other policy keeps the 32 MiB rule.
 pub(super) fn should_use_measured(policy: DownloadPolicy, remaining: Option<u64>) -> bool {
@@ -49,7 +46,8 @@ impl DownloadPolicy {
     /// Whether cold startup uses the Legacy one-byte ordering probes.
     pub(super) fn legacy_startup(self) -> bool {
         match self {
-            Self::MeasuredSequential | Self::MeasuredSequentialTightEtaGate => true,
+            Self::MeasuredSequential => true,
+            Self::MeasuredSequentialTightEtaGate => false,
             #[cfg(test)]
             Self::MeasuredSequentialTightWindow | Self::MeasuredSequentialEtaGate => true,
             _ => false,
@@ -75,22 +73,6 @@ impl DownloadPolicy {
             _ => None,
         }
     }
-
-    /// Canonical literal written to local diagnostics; never the raw environment value.
-    pub(super) fn canonical_name(self) -> &'static str {
-        match self {
-            Self::Legacy => "legacy",
-            Self::MeasuredSequential => "measured_sequential",
-            #[cfg(test)]
-            Self::MeasuredSequentialOldStartup => "measured_sequential_old_startup",
-            #[cfg(test)]
-            Self::MeasuredSequentialTightWindow => "measured_sequential_tight_window",
-            #[cfg(test)]
-            Self::MeasuredSequentialEtaGate => "measured_sequential_eta_gate",
-            Self::MeasuredSequentialTightEtaGate => COMBINATION_POLICY_NAME,
-            Self::MeasuredPairs => "measured_pairs",
-        }
-    }
 }
 #[derive(Default)]
 struct CandidateState {
@@ -99,18 +81,21 @@ struct CandidateState {
     downgraded: bool,
     full_retry: bool,
     aliases: HashSet<String>,
+    direct: bool,
 }
 pub(super) struct CandidateLedger {
     pub urls: Vec<Url>,
     states: Vec<CandidateState>,
-    cooldowns: std::collections::HashMap<String, Instant>,
+    // The same origin can rate-limit the direct path while the fallback client succeeds.
+    cooldowns: [std::collections::HashMap<String, Instant>; 2],
 }
 impl CandidateLedger {
-    pub fn new(urls: Vec<Url>, _direct_hosts: &HashSet<String>) -> Self {
+    pub fn new(urls: Vec<Url>, direct_hosts: &HashSet<String>) -> Self {
         let states = urls
             .iter()
             .map(|url| CandidateState {
                 aliases: HashSet::from([url.origin().ascii_serialization()]),
+                direct: url_uses_accelerator(url, direct_hosts),
                 ..CandidateState::default()
             })
             .collect();
@@ -146,22 +131,24 @@ impl CandidateLedger {
             .or_else(|| now.checked_add(Duration::from_secs(365 * 86400)));
         if let Some(deadline) = deadline {
             let aliases = self.known_aliases(index);
+            let cooldowns = &mut self.cooldowns[usize::from(self.states[index].direct)];
             let deadline = aliases
                 .iter()
-                .filter_map(|alias| self.cooldowns.get(alias))
+                .filter_map(|alias| cooldowns.get(alias))
                 .copied()
                 .fold(deadline, Instant::max);
             for origin in aliases {
-                self.cooldowns.insert(origin, deadline);
+                cooldowns.insert(origin, deadline);
             }
         }
     }
     fn known_aliases(&self, index: usize) -> HashSet<String> {
-        let mut aliases = self.states[index].aliases.clone();
+        let current = &self.states[index];
+        let mut aliases = current.aliases.clone();
         loop {
             let previous = aliases.len();
             for state in &self.states {
-                if !state.aliases.is_disjoint(&aliases) {
+                if state.direct == current.direct && !state.aliases.is_disjoint(&aliases) {
                     aliases.extend(state.aliases.iter().cloned());
                 }
             }
@@ -174,14 +161,15 @@ impl CandidateLedger {
         self.states[index].aliases.insert(origin);
         // A newly observed alias can connect two previously separate cooldown groups.
         let aliases = self.known_aliases(index);
+        let cooldowns = &mut self.cooldowns[usize::from(self.states[index].direct)];
         let until = aliases
             .iter()
-            .filter_map(|origin| self.cooldowns.get(origin))
+            .filter_map(|origin| cooldowns.get(origin))
             .copied()
             .max();
         if let Some(until) = until {
             for alias in aliases {
-                self.cooldowns.insert(alias, until);
+                cooldowns.insert(alias, until);
             }
         }
     }
@@ -190,24 +178,20 @@ impl CandidateLedger {
         if state.retired || state.failures >= 3 {
             return None;
         }
+        let cooldowns = &self.cooldowns[usize::from(state.direct)];
         Some(
             state
                 .aliases
                 .iter()
-                .filter_map(|origin| self.cooldowns.get(origin))
+                .filter_map(|origin| cooldowns.get(origin))
                 .map(|until| until.saturating_duration_since(now))
                 .max()
                 .unwrap_or_default(),
         )
     }
     pub fn can_attempt(&self, index: usize, now: Instant) -> bool {
-        let state = &self.states[index];
-        !state.retired
-            && state.failures < 3
-            && state
-                .aliases
-                .iter()
-                .all(|origin| self.cooldowns.get(origin).is_none_or(|until| now >= *until))
+        self.retry_wait(index, now)
+            .is_some_and(|wait| wait.is_zero())
     }
     pub fn mark_downgraded(&mut self, index: usize) -> bool {
         let state = &mut self.states[index];
@@ -238,10 +222,6 @@ mod tests {
         assert_eq!(
             DownloadPolicy::default(),
             DownloadPolicy::MeasuredSequentialTightEtaGate
-        );
-        assert_eq!(
-            DownloadPolicy::MeasuredSequentialTightEtaGate.canonical_name(),
-            "measured_sequential_tight_eta"
         );
     }
 
@@ -276,9 +256,9 @@ mod tests {
     }
 
     #[test]
-    fn combination_profile_is_tight_startup_and_tight_eta() {
+    fn combination_profile_uses_measured_startup_and_tight_eta() {
         let combo = DownloadPolicy::MeasuredSequentialTightEtaGate;
-        assert!(combo.legacy_startup());
+        assert!(!combo.legacy_startup());
         assert_eq!(combo.warmup(), Duration::from_secs(5));
         assert_eq!(combo.eta_gate(), Some(Duration::from_secs(60)));
 

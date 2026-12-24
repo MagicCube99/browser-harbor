@@ -221,10 +221,6 @@ fn configure_fonts(ctx: &egui::Context) {
     ctx.set_fonts(fonts);
 }
 
-fn download_diagnostics_dir(config_path: &Path) -> Option<PathBuf> {
-    config_path.parent().map(|directory| directory.join("logs"))
-}
-
 fn load_first_font(font_dir: &std::path::Path, names: &[&str]) -> Option<Vec<u8>> {
     names
         .iter()
@@ -1175,7 +1171,6 @@ impl BrowserHarborApp {
         }
         self.status_message = None;
         self.operation_phase = Some(OperationPhase::Preparing);
-        let diagnostics_dir = download_diagnostics_dir(self.state.config_path());
         self.operation = Some(start_operation(StartOperationRequest {
             channel_change_confirmed,
             target,
@@ -1189,7 +1184,6 @@ impl BrowserHarborApp {
             cached_release,
             allow_local_package: self.state.draft().show_local_package,
             allow_signed_metadata_cache: self.state.draft().use_signed_metadata_cache,
-            diagnostics_dir,
         }));
     }
 

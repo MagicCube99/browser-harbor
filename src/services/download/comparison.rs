@@ -27,6 +27,7 @@ enum Scenario {
     RecoverableSlow,
     SlowStart,
     SmallSlow,
+    ColdStartupMismatch,
 }
 impl Scenario {
     fn name(self) -> &'static str {
@@ -41,6 +42,7 @@ impl Scenario {
             Self::RecoverableSlow => "recoverable_slow",
             Self::SlowStart => "slow_start",
             Self::SmallSlow => "small_slow",
+            Self::ColdStartupMismatch => "cold_startup_mismatch",
         }
     }
 }
@@ -51,6 +53,7 @@ struct Trial {
     repetition: usize,
     elapsed_ms: f64,
     requests: u64,
+    formal_slow_requests: u64,
     sent_body_bytes: u64,
     excess_sent_bytes: u64,
     max_remote_handlers: usize,
@@ -81,6 +84,7 @@ struct Fixture {
     server: test_server::TestServer,
     requests: Arc<AtomicU64>,
     sent: Arc<AtomicU64>,
+    formal_slow_requests: Arc<AtomicU64>,
 }
 impl Fixture {
     fn new(body: Arc<Vec<u8>>, scenario: Scenario) -> Self {
@@ -89,6 +93,8 @@ impl Fixture {
         let sent = Arc::new(AtomicU64::new(0));
         let count = requests.clone();
         let transferred = sent.clone();
+        let formal_slow_requests = Arc::new(AtomicU64::new(0));
+        let slow_requests = formal_slow_requests.clone();
         let bandwidth = Arc::new(std::sync::Mutex::new(Instant::now()));
         let slow_started = std::sync::Mutex::new(None::<Instant>);
         let server = test_server::TestServer::start(move |mut socket| {
@@ -97,6 +103,12 @@ impl Fixture {
             count.fetch_add(1, Ordering::Relaxed);
             let range = request.lines().find_map(|line| line.strip_prefix("range: bytes="));
             let sample = matches!(range, Some("0-0" | "0-65535"));
+            if matches!(scenario, Scenario::ColdStartupMismatch)
+                && !sample
+                && request.starts_with("get /slow ")
+            {
+                slow_requests.fetch_add(1, Ordering::Relaxed);
+            }
             if request.starts_with("get /dead ") {
                 // Bounded unresponsive peer; the good route must not await it.
                 std::thread::sleep(Duration::from_millis(500));
@@ -106,9 +118,18 @@ impl Fixture {
                 std::thread::sleep(Duration::from_millis(100));
             }
             if matches!(scenario, Scenario::RecoverableSlow | Scenario::SmallSlow)
-                && sample && request.starts_with("get /fast ")
+                && sample
+                && request.starts_with("get /fast ")
             {
                 std::thread::sleep(Duration::from_millis(150));
+            }
+            if matches!(scenario, Scenario::ColdStartupMismatch) {
+                if range == Some("0-0") && request.starts_with("get /fast ") {
+                    std::thread::sleep(Duration::from_millis(100));
+                }
+                if range == Some("0-65535") && request.starts_with("get /slow ") {
+                    std::thread::sleep(Duration::from_millis(500));
+                }
             }
             if matches!(scenario, Scenario::SlowStart)
                 && matches!(range, Some("0-0"))
@@ -138,6 +159,9 @@ impl Fixture {
             for (index, chunk) in body[start..=end].chunks(65536).enumerate() {
                 if !sample {
                     match scenario {
+                        Scenario::ColdStartupMismatch if request.starts_with("get /slow ") => {
+                            std::thread::sleep(Duration::from_millis(25));
+                        }
                         Scenario::PerRequestCap => std::thread::sleep(Duration::from_millis(4)),
                         Scenario::SharedCap => {
                             let wait = {
@@ -191,6 +215,7 @@ impl Fixture {
             server,
             requests,
             sent,
+            formal_slow_requests,
         }
     }
     fn urls(&self, scenario: Scenario) -> Vec<reqwest::Url> {
@@ -199,6 +224,7 @@ impl Fixture {
             Scenario::RecoverableSlow | Scenario::SlowStart | Scenario::SmallSlow => {
                 &["slow", "fast"]
             }
+            Scenario::ColdStartupMismatch => &["fast", "slow"],
             _ => &["good"],
         };
         paths
@@ -263,23 +289,13 @@ async fn transfer(
             hosts,
             artifact.size,
             &downloader.cancellation,
-            None,
         )
         .await?;
         let mut last = ServiceError::AllCandidatesFailed;
         let mut complete = false;
-        let mut final_host = None;
         for url in order {
             match downloader
-                .try_download(
-                    url,
-                    artifact,
-                    &mut part,
-                    hosts,
-                    progress,
-                    None,
-                    &mut final_host,
-                )
+                .try_download(url, artifact, &mut part, hosts, progress)
                 .await
             {
                 Ok(()) => {
@@ -297,7 +313,7 @@ async fn transfer(
         }
     } else {
         downloader
-            .download_measured(artifact, &mut part, urls, hosts, progress, None)
+            .download_measured(artifact, &mut part, urls, hosts, progress)
             .await?;
     }
     // Include the unchanged publication and final full-file verification in all policies.
@@ -376,6 +392,7 @@ async fn local_trial(
         repetition,
         elapsed_ms: elapsed.as_secs_f64() * 1000.0,
         requests: fixture.requests.load(Ordering::Relaxed),
+        formal_slow_requests: fixture.formal_slow_requests.load(Ordering::Relaxed),
         sent_body_bytes: sent,
         excess_sent_bytes: sent.saturating_sub(body.len() as u64),
         max_remote_handlers: fixture.server.maximum(),
@@ -393,6 +410,37 @@ async fn local_trial(
     };
     println!("{}", serde_json::to_string(&trial).unwrap());
     trial
+}
+
+#[tokio::test]
+async fn production_combination_orders_cold_sources_by_throughput_not_probe_headers() {
+    use policy::DownloadPolicy;
+    let body = Arc::new(vec![37; 33 * 1024 * 1024 + 19]);
+    let trial = local_trial(
+        body,
+        Scenario::ColdStartupMismatch,
+        DownloadPolicy::MeasuredSequentialTightEtaGate,
+        0,
+    )
+    .await;
+
+    assert_eq!(
+        trial.reprobes, 0,
+        "initial ordering should choose fast source"
+    );
+    assert_eq!(
+        trial.switches, 0,
+        "no slow-source recovery should be needed"
+    );
+    assert_eq!(
+        trial.formal_slow_requests, 0,
+        "formal transfer must avoid slow source"
+    );
+    assert!(
+        trial.excess_sent_bytes >= 65_536,
+        "measured startup should read 64KiB throughput samples, got {} excess bytes",
+        trial.excess_sent_bytes
+    );
 }
 
 #[tokio::test]
