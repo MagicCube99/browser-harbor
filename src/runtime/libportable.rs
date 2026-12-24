@@ -117,22 +117,33 @@ pub fn prepare(request: LibportablePrepareRequest<'_>) -> Result<(), RuntimeErro
 }
 
 pub fn is_compatible(product: TargetId, version: &str) -> bool {
-    let mut parts = version
-        .trim_start_matches('v')
-        .split(['.', '-'])
-        .filter_map(|part| {
-            part.chars()
-                .take_while(char::is_ascii_digit)
-                .collect::<String>()
-                .parse::<u64>()
-                .ok()
-        });
-    let major = parts.next().unwrap_or(0);
-    let minor = parts.next().unwrap_or(0);
+    let version = version.trim_start_matches('v');
+    if matches!(product, TargetId::Firefox | TargetId::LibreWolf) {
+        return version
+            .split(['.', '-'])
+            .next()
+            .filter(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+            .and_then(|part| part.parse::<u64>().ok())
+            .is_some_and(|major| major >= 115);
+    }
+
+    let mut parts = version.split(['.', '-']);
+    let major = parts
+        .next()
+        .filter(|part| part.bytes().all(|byte| byte.is_ascii_digit()))
+        .and_then(|part| part.parse::<u64>().ok());
+    let minor = parts.next().and_then(|part| {
+        let digits = part
+            .chars()
+            .take_while(char::is_ascii_digit)
+            .collect::<String>();
+        (!digits.is_empty())
+            .then(|| digits.parse::<u64>().ok())
+            .flatten()
+    });
     match product {
-        TargetId::Firefox | TargetId::LibreWolf => (115..=160).contains(&major),
-        TargetId::Floorp => (11..=14).contains(&major),
-        TargetId::Zen => major == 1 && (0..=40).contains(&minor),
+        TargetId::Floorp => major.is_some_and(|major| major >= 12),
+        TargetId::Zen => major == Some(1) && minor.is_some_and(|minor| minor >= 23),
         _ => false,
     }
 }
@@ -189,7 +200,9 @@ mod tests {
 
     use tempfile::tempdir;
 
-    use super::{is_compatible, write_portable_ini};
+    use super::{
+        LibportablePrepareRequest, RuntimeError, is_compatible, prepare, write_portable_ini,
+    };
     use crate::domain::target::TargetId;
 
     #[test]
@@ -202,11 +215,79 @@ mod tests {
         assert!(is_compatible(TargetId::Zen, "1.23.4b"));
         assert!(is_compatible(TargetId::Zen, "1.24b"));
         assert!(is_compatible(TargetId::Floorp, "13.0"));
-        assert!(!is_compatible(TargetId::Floorp, "159.0"));
-        assert!(!is_compatible(TargetId::Firefox, "161.0a1"));
+        assert!(!is_compatible(TargetId::Floorp, "11.99.0"));
+        assert!(is_compatible(TargetId::Firefox, "161.0a1"));
         assert!(is_compatible(TargetId::LibreWolf, "159.0"));
+        assert!(is_compatible(TargetId::LibreWolf, "162.0.1-1"));
         assert!(!is_compatible(TargetId::Zen, "159.0"));
         assert!(!is_compatible(TargetId::Chrome, "158.0.1"));
+    }
+
+    #[test]
+    fn firefox_and_librewolf_have_a_minimum_major_but_no_upper_bound() {
+        for target in [TargetId::Firefox, TargetId::LibreWolf] {
+            for version in ["115.0", "162.0.1", "250.0.1", "v162.0.1"] {
+                assert!(is_compatible(target, version), "{target:?} {version}");
+            }
+            assert!(!is_compatible(target, "114.0"), "{target:?}");
+        }
+    }
+
+    #[test]
+    fn firefox_and_librewolf_reject_invalid_major_components() {
+        for target in [TargetId::Firefox, TargetId::LibreWolf] {
+            for version in ["unknown", "unknown.162", ".162", "+162.0", "unknown.160"] {
+                assert!(!is_compatible(target, version), "{target:?} {version}");
+            }
+        }
+    }
+
+    #[test]
+    fn floorp_accepts_supported_minimum_and_future_versions_without_upper_bound() {
+        for version in ["12.0.0", "14.99.0", "15.0.0", "250.1.0"] {
+            assert!(is_compatible(TargetId::Floorp, version), "{version}");
+        }
+        assert!(!is_compatible(TargetId::Floorp, "11.99.0"));
+    }
+
+    #[test]
+    fn zen_accepts_future_one_series_versions_but_rejects_older_or_new_major() {
+        for version in ["1.23.0", "1.24b", "1.40.0", "1.41.0", "1.99.0"] {
+            assert!(is_compatible(TargetId::Zen, version), "{version}");
+        }
+        assert!(!is_compatible(TargetId::Zen, "1.22.9"));
+        assert!(!is_compatible(TargetId::Zen, "2.0.0"));
+    }
+
+    #[test]
+    fn floorp_and_zen_reject_invalid_version_components() {
+        for target in [TargetId::Floorp, TargetId::Zen] {
+            for version in ["unknown", "unknown.160", ".23", "+1.24", "12junk"] {
+                assert!(!is_compatible(target, version), "{target:?} {version}");
+            }
+        }
+    }
+
+    #[test]
+    fn eligible_version_does_not_skip_required_runtime_files() {
+        let directory = tempdir().unwrap();
+        let root = directory.path();
+        for product in [TargetId::Firefox, TargetId::LibreWolf] {
+            let result = prepare(LibportablePrepareRequest {
+                runtime_root: root,
+                staging_program: root,
+                final_program: root,
+                product,
+                product_version: "162.0.1",
+                data_dir: &root.join("Profiles"),
+                cache_dir: None,
+                backup_dir: &root.join("backups"),
+            });
+            assert!(
+                matches!(result, Err(RuntimeError::MissingComponent)),
+                "{product:?}: {result:?}"
+            );
+        }
     }
 
     #[test]

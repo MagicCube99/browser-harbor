@@ -85,30 +85,13 @@ impl SpeedWindow {
         })
     }
 }
-/// Outcome of one switch decision. The trigger layer records the last decision as the
-/// local-diagnostics reason; only `Switch` actually changes routes.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-pub(super) enum SwitchDecision {
-    Switch,
-    RateTooClose,
-    NetSavingTooSmall,
-    BelowByteGateShortEta,
-    EtaNotReached,
-    InvalidEvidence,
-}
-impl SwitchDecision {
-    pub(super) fn is_switch(self) -> bool {
-        matches!(self, Self::Switch)
-    }
-}
-
 pub(super) fn should_switch(
     evidence: &SlowEvidence,
     bytes: u64,
     elapsed: Duration,
     reprobe: Duration,
     eta: Option<Duration>,
-) -> SwitchDecision {
+) -> bool {
     // The byte gate keeps the >32MiB rule, but an active eta gate also admits a
     // smaller remainder when the current slow rate still needs at least that long.
     let eta_reached = eta.is_some_and(|eta| {
@@ -116,33 +99,25 @@ pub(super) fn should_switch(
             || evidence.remaining as f64 / evidence.current_bps >= eta.as_secs_f64()
     });
     if evidence.remaining < 32 * 1024 * 1024 && !eta_reached {
-        return if eta.is_some() {
-            SwitchDecision::EtaNotReached
-        } else {
-            SwitchDecision::BelowByteGateShortEta
-        };
+        return false;
     }
     if bytes == 0
         || elapsed.is_zero()
         || !evidence.current_bps.is_finite()
         || evidence.current_bps < 0.0
     {
-        return SwitchDecision::InvalidEvidence;
+        return false;
     }
     let measured = bytes as f64 / elapsed.as_secs_f64();
     let current = evidence.current_bps.max(1.0);
     if measured < current * 1.5 {
-        return SwitchDecision::RateTooClose;
+        return false;
     }
     let saving = evidence.remaining as f64 / current
         - evidence.remaining as f64 / measured
         - reprobe.as_secs_f64()
         - 2.0;
-    if saving >= 5.0 && saving >= 2.0 * reprobe.as_secs_f64() {
-        SwitchDecision::Switch
-    } else {
-        SwitchDecision::NetSavingTooSmall
-    }
+    saving >= 5.0 && saving >= 2.0 * reprobe.as_secs_f64()
 }
 
 #[cfg(test)]
@@ -230,19 +205,16 @@ mod tests {
                 .current_bps,
             96.0 * 1024.0
         );
-        assert!(
-            !should_switch(
-                &SlowEvidence {
-                    current_bps: 0.0,
-                    remaining: 32 * 1024 * 1024
-                },
-                1,
-                Duration::from_secs(2),
-                Duration::from_secs(3),
-                None
-            )
-            .is_switch()
-        );
+        assert!(!should_switch(
+            &SlowEvidence {
+                current_bps: 0.0,
+                remaining: 32 * 1024 * 1024
+            },
+            1,
+            Duration::from_secs(2),
+            Duration::from_secs(3),
+            None
+        ));
     }
 
     #[test]
@@ -251,66 +223,57 @@ mod tests {
             current_bps: 64.0 * 1024.0,
             remaining: 32 * 1024 * 1024,
         };
-        assert!(
-            !should_switch(
-                &slow,
-                64 * 1024,
-                Duration::from_secs_f64(1.0 / 1.4),
-                Duration::from_secs(3),
-                None
-            )
-            .is_switch()
-        );
-        assert!(
-            should_switch(
-                &slow,
-                96 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                None
-            )
-            .is_switch()
-        );
-        assert!(
-            !should_switch(
-                &SlowEvidence {
-                    remaining: 1024,
-                    ..slow
-                },
-                64 * 1024,
-                Duration::from_millis(1),
-                Duration::ZERO,
-                None
-            )
-            .is_switch()
-        );
-        assert!(!should_switch(&slow, 0, Duration::ZERO, Duration::ZERO, None).is_switch());
-        assert!(
-            should_switch(
-                &SlowEvidence {
-                    current_bps: 0.0,
-                    ..slow
-                },
-                64 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                None
-            )
-            .is_switch()
-        );
-        assert!(
-            !should_switch(
-                &SlowEvidence {
-                    current_bps: f64::NAN,
-                    ..slow
-                },
-                64 * 1024,
-                Duration::from_secs(1),
-                Duration::ZERO,
-                None
-            )
-            .is_switch()
-        );
+        assert!(!should_switch(
+            &slow,
+            64 * 1024,
+            Duration::from_secs_f64(1.0 / 1.4),
+            Duration::from_secs(3),
+            None
+        ));
+        assert!(should_switch(
+            &slow,
+            96 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            None
+        ));
+        assert!(!should_switch(
+            &SlowEvidence {
+                remaining: 1024,
+                ..slow
+            },
+            64 * 1024,
+            Duration::from_millis(1),
+            Duration::ZERO,
+            None
+        ));
+        assert!(!should_switch(
+            &slow,
+            0,
+            Duration::ZERO,
+            Duration::ZERO,
+            None
+        ));
+        assert!(should_switch(
+            &SlowEvidence {
+                current_bps: 0.0,
+                ..slow
+            },
+            64 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            None
+        ));
+        assert!(!should_switch(
+            &SlowEvidence {
+                current_bps: f64::NAN,
+                ..slow
+            },
+            64 * 1024,
+            Duration::from_secs(1),
+            Duration::ZERO,
+            None
+        ));
     }
 
     #[test]
@@ -320,26 +283,20 @@ mod tests {
             current_bps: 600.0 * 1024.0,
             remaining: 20 * 1024 * 1024,
         };
-        assert!(
-            !should_switch(
-                &evidence,
-                10 * 1024 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                None
-            )
-            .is_switch()
-        );
-        assert!(
-            !should_switch(
-                &evidence,
-                10 * 1024 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                Some(Duration::from_secs(60))
-            )
-            .is_switch()
-        );
+        assert!(!should_switch(
+            &evidence,
+            10 * 1024 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            None
+        ));
+        assert!(!should_switch(
+            &evidence,
+            10 * 1024 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            Some(Duration::from_secs(60))
+        ));
     }
 
     #[test]
@@ -349,26 +306,20 @@ mod tests {
             current_bps: 64.0 * 1024.0,
             remaining: 20 * 1024 * 1024,
         };
-        assert!(
-            !should_switch(
-                &evidence,
-                96 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                None
-            )
-            .is_switch()
-        );
-        assert!(
-            should_switch(
-                &evidence,
-                96 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                Some(Duration::from_secs(60))
-            )
-            .is_switch()
-        );
+        assert!(!should_switch(
+            &evidence,
+            96 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            None
+        ));
+        assert!(should_switch(
+            &evidence,
+            96 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            Some(Duration::from_secs(60))
+        ));
     }
 
     #[test]
@@ -378,16 +329,13 @@ mod tests {
             current_bps: 1024.0 * 1024.0,
             remaining: 40 * 1024 * 1024,
         };
-        assert!(
-            should_switch(
-                &evidence,
-                10 * 1024 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                Some(Duration::from_secs(60))
-            )
-            .is_switch()
-        );
+        assert!(should_switch(
+            &evidence,
+            10 * 1024 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            Some(Duration::from_secs(60))
+        ));
     }
 
     #[test]
@@ -397,132 +345,95 @@ mod tests {
             current_bps: 0.0,
             remaining: 20 * 1024 * 1024,
         };
-        assert!(
-            !should_switch(
-                &evidence,
-                1024 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                None
-            )
-            .is_switch()
-        );
-        assert!(
-            should_switch(
-                &evidence,
-                1024 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                Some(Duration::from_secs(60))
-            )
-            .is_switch()
-        );
+        assert!(!should_switch(
+            &evidence,
+            1024 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            None
+        ));
+        assert!(should_switch(
+            &evidence,
+            1024 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            Some(Duration::from_secs(60))
+        ));
     }
 
     #[test]
-    fn switch_decision_reports_the_first_failed_rule() {
+    fn switch_requires_each_gate_to_pass() {
         let basis = SlowEvidence {
             current_bps: 64.0 * 1024.0,
             remaining: 32 * 1024 * 1024,
         };
-        assert_eq!(
-            should_switch(
-                &basis,
-                96 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                None
-            ),
-            SwitchDecision::Switch
-        );
-        assert!(
-            should_switch(
-                &basis,
-                96 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                None
-            )
-            .is_switch()
-        );
+        assert!(should_switch(
+            &basis,
+            96 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            None
+        ));
 
         // Candidate rate is below 1.5x the current slow rate.
-        assert_eq!(
-            should_switch(
-                &basis,
-                64 * 1024,
-                Duration::from_secs_f64(1.0 / 1.4),
-                Duration::from_secs(3),
-                None
-            ),
-            SwitchDecision::RateTooClose
-        );
+        assert!(!should_switch(
+            &basis,
+            64 * 1024,
+            Duration::from_secs_f64(1.0 / 1.4),
+            Duration::from_secs(3),
+            None
+        ));
 
         // At or above 1.5x, but the remaining-time saving is too small.
         let fast = SlowEvidence {
             current_bps: 10.0 * 1024.0 * 1024.0,
             remaining: 32 * 1024 * 1024,
         };
-        assert_eq!(
-            should_switch(
-                &fast,
-                15 * 1024 * 1024,
-                Duration::from_secs(1),
-                Duration::ZERO,
-                None
-            ),
-            SwitchDecision::NetSavingTooSmall
-        );
+        assert!(!should_switch(
+            &fast,
+            15 * 1024 * 1024,
+            Duration::from_secs(1),
+            Duration::ZERO,
+            None
+        ));
 
-        // The byte gate is evaluated before invalid evidence is considered.
-        assert_eq!(
-            should_switch(
-                &SlowEvidence {
-                    remaining: 20 * 1024 * 1024,
-                    ..basis
-                },
-                0,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                None
-            ),
-            SwitchDecision::BelowByteGateShortEta
-        );
+        // A fast sample is insufficient below the byte floor without an ETA gate.
+        assert!(!should_switch(
+            &SlowEvidence {
+                remaining: 20 * 1024 * 1024,
+                ..basis
+            },
+            1024 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            None
+        ));
 
         // An active eta gate that the current rate does not reach.
-        assert_eq!(
-            should_switch(
-                &SlowEvidence {
-                    current_bps: 600.0 * 1024.0,
-                    remaining: 20 * 1024 * 1024,
-                },
-                10 * 1024 * 1024,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                Some(Duration::from_secs(60))
-            ),
-            SwitchDecision::EtaNotReached
-        );
+        assert!(!should_switch(
+            &SlowEvidence {
+                current_bps: 600.0 * 1024.0,
+                remaining: 20 * 1024 * 1024,
+            },
+            10 * 1024 * 1024,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            Some(Duration::from_secs(60))
+        ));
 
-        assert_eq!(
-            should_switch(
-                &basis,
-                0,
-                Duration::from_secs(1),
-                Duration::from_secs(3),
-                None
-            ),
-            SwitchDecision::InvalidEvidence
-        );
-        assert_eq!(
-            should_switch(
-                &basis,
-                96 * 1024,
-                Duration::ZERO,
-                Duration::from_secs(3),
-                None
-            ),
-            SwitchDecision::InvalidEvidence
-        );
+        assert!(!should_switch(
+            &basis,
+            0,
+            Duration::from_secs(1),
+            Duration::from_secs(3),
+            None
+        ));
+        assert!(!should_switch(
+            &basis,
+            96 * 1024,
+            Duration::ZERO,
+            Duration::from_secs(3),
+            None
+        ));
     }
 }

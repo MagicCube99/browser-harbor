@@ -29,7 +29,6 @@ use crate::domain::{
 
 #[cfg(test)]
 mod comparison;
-mod diagnostics;
 mod measured;
 mod partial;
 mod policy;
@@ -61,7 +60,6 @@ pub struct Downloader {
     cache_dir: PathBuf,
     cancellation: Arc<AtomicBool>,
     policy: policy::DownloadPolicy,
-    diagnostics_dir: Option<PathBuf>,
     #[cfg(test)]
     observations: Arc<comparison::Observations>,
 }
@@ -83,17 +81,9 @@ impl Downloader {
             cache_dir,
             cancellation,
             policy: policy::DownloadPolicy::MeasuredSequentialTightEtaGate,
-            diagnostics_dir: None,
             #[cfg(test)]
             observations: Arc::new(comparison::Observations::default()),
         }
-    }
-
-    /// Attaches the runtime diagnostics directory. The production policy is fixed at
-    /// construction; there is no environment or UI switch.
-    pub fn with_diagnostics(mut self, diagnostics_dir: Option<PathBuf>) -> Self {
-        self.diagnostics_dir = diagnostics_dir;
-        self
     }
 
     pub fn cancellation_token(&self) -> Arc<AtomicBool> {
@@ -151,11 +141,6 @@ impl Downloader {
         } else if artifact.size.is_some_and(|size| retained > size) {
             part.reset()?;
         }
-        let sky_diagnostics = self
-            .diagnostics_dir
-            .as_ref()
-            .filter(|_| is_skykakapo_artifact(artifact))
-            .map(|directory| diagnostics::DownloadDiagnostics::for_artifact(directory.clone()));
         let candidates = UrlRouter::candidates(artifact, network)?;
         let direct_hosts = accelerator_hosts(network);
         let retained = part.len()?;
@@ -163,16 +148,6 @@ impl Downloader {
         if self.policy != policy::DownloadPolicy::Legacy
             && policy::should_use_measured(self.policy, remaining)
         {
-            // The combination policy keeps diagnostics when the runtime supplied a
-            // directory; Legacy never constructs this object.
-            let diagnostics =
-                if self.policy == policy::DownloadPolicy::MeasuredSequentialTightEtaGate {
-                    self.diagnostics_dir.as_ref().map(|directory| {
-                        diagnostics::DownloadDiagnostics::new(directory.clone(), self.policy)
-                    })
-                } else {
-                    None
-                };
             let result = self
                 .download_measured(
                     artifact,
@@ -180,26 +155,8 @@ impl Downloader {
                     candidates,
                     &direct_hosts,
                     &mut progress,
-                    diagnostics.as_ref(),
                 )
                 .await;
-            let status = match &result {
-                Ok(()) => {
-                    if diagnostics
-                        .as_ref()
-                        .is_some_and(|diagnostics| diagnostics.switch_count() > 0)
-                    {
-                        diagnostics::Status::Switched
-                    } else {
-                        diagnostics::Status::Completed
-                    }
-                }
-                Err(ServiceError::Cancelled) => diagnostics::Status::Cancelled,
-                Err(_) => diagnostics::Status::Failed,
-            };
-            if let Some(diagnostics) = &diagnostics {
-                diagnostics.finish(status);
-            }
             match result {
                 Ok(()) => return part.publish(&cached, artifact, Some(&self.cancellation)),
                 Err(error) => {
@@ -214,7 +171,6 @@ impl Downloader {
             &direct_hosts,
             artifact.size,
             &self.cancellation,
-            None,
         )
         .await
         {
@@ -225,24 +181,14 @@ impl Downloader {
             }
         };
         let mut last_error = None;
-        let mut last_host = None;
         for url in candidates {
             if self.cancellation.load(Ordering::Relaxed) {
                 part.close(false);
                 return Err(ServiceError::Cancelled);
             }
             let observed_url = url.clone();
-            let final_host = &mut last_host;
             match self
-                .try_download(
-                    url.clone(),
-                    artifact,
-                    &mut part,
-                    &direct_hosts,
-                    &mut progress,
-                    sky_diagnostics.as_ref(),
-                    final_host,
-                )
+                .try_download(url, artifact, &mut part, &direct_hosts, &mut progress)
                 .await
             {
                 Ok(()) => {
@@ -250,7 +196,6 @@ impl Downloader {
                     return part.publish(&cached, artifact, Some(&self.cancellation));
                 }
                 Err(error) => {
-                    let failure_bytes = part.len().ok();
                     if matches!(error, ServiceError::Cancelled) {
                         part.close(false);
                         return Err(error);
@@ -266,26 +211,15 @@ impl Downloader {
                         part.close(false);
                         return Err(error);
                     }
-                    if let Some(diagnostics) = &sky_diagnostics {
-                        diagnostics.failure(&error, last_host.as_deref(), failure_bytes);
-                    }
                     last_error = Some(error);
-                    last_host = url.host_str().map(str::to_owned);
                 }
             }
         }
         let error = last_error.unwrap_or(ServiceError::AllCandidatesFailed);
-        if let Some(diagnostics) = &sky_diagnostics {
-            if !diagnostics.has_failure() {
-                diagnostics.failure(&error, last_host.as_deref(), part.len().ok());
-            }
-            diagnostics.finish(diagnostics::Status::Failed);
-        }
         part.close(false);
         Err(error)
     }
 
-    #[allow(clippy::too_many_arguments)]
     async fn try_download(
         &self,
         url: reqwest::Url,
@@ -293,8 +227,6 @@ impl Downloader {
         part: &mut PartialDownload,
         direct_hosts: &HashSet<String>,
         progress: &mut impl FnMut(DownloadProgress),
-        diagnostics: Option<&diagnostics::DownloadDiagnostics>,
-        final_host: &mut Option<String>,
     ) -> Result<(), ServiceError> {
         let mut last_error = ServiceError::AllCandidatesFailed;
         let mut full_retry_used = false;
@@ -324,9 +256,6 @@ impl Downloader {
                 request = request.header(RANGE, format!("bytes={offset}-"));
             }
             let mirror = url_uses_accelerator(&url, direct_hosts);
-            if let Some(diagnostics) = diagnostics {
-                diagnostics.request();
-            }
             let result = tokio::select! {
                 biased;
                 _ = wait_for_cancellation(&self.cancellation) => return Err(ServiceError::Cancelled),
@@ -343,7 +272,6 @@ impl Downloader {
                 Err(error) => return Err(error),
             };
             let status = response.status();
-            *final_host = response.url().host_str().map(str::to_owned);
             if status.as_u16() == 206
                 && (offset == 0 || !valid_content_range(&response, offset, artifact.size))
             {
@@ -841,14 +769,6 @@ pub(super) fn verify_open_file_with_cancel(
         }
     }
     Ok(())
-}
-
-fn is_skykakapo_artifact(artifact: &Artifact) -> bool {
-    artifact
-        .file_name
-        .to_ascii_lowercase()
-        .starts_with("skykakapo-")
-        && matches!(artifact.integrity, Some(Integrity::Sha256(_)))
 }
 
 fn safe_file_name(name: &str) -> String {
@@ -1878,101 +1798,95 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn combination_policy_enters_measured_at_twenty_mib_and_writes_redacted_diagnostics() {
-        use super::policy::DownloadPolicy;
-        let bytes = vec![59u8; 20 * 1024 * 1024 + 17];
-        let url = serve_once(bytes.clone(), "200 OK");
-        let directory = tempdir().unwrap();
-        let downloader = Downloader {
-            policy: DownloadPolicy::MeasuredSequentialTightEtaGate,
-            diagnostics_dir: Some(directory.path().to_path_buf()),
-            ..Downloader::new(
-                reqwest::Client::new(),
-                directory.path().to_path_buf(),
-                Arc::new(AtomicBool::new(false)),
-            )
-        };
-        let path = downloader
-            .download(
-                &artifact(url.clone(), &bytes),
-                &NetworkSettings::default(),
-                |_| {},
-            )
-            .await
-            .unwrap();
-        assert_eq!(fs::read(path).unwrap(), bytes);
-
-        let diagnostics =
-            fs::read_to_string(directory.path().join("download-policy.jsonl")).unwrap();
-        assert_eq!(diagnostics.lines().count(), 1);
-        let value: serde_json::Value = serde_json::from_str(diagnostics.trim_end()).unwrap();
-        assert_eq!(value["policy"], "measured_sequential_tight_eta");
-        assert_eq!(value["status"], "completed");
-        assert_eq!(value["reason"], "none");
-        assert_eq!(value["reprobes"], 0);
-        assert_eq!(value["switches"], 0);
-        assert!(
-            value["http_requests"]
-                .as_u64()
-                .is_some_and(|count| count >= 1)
-        );
-        assert!(!diagnostics.contains(url.as_str()));
-        assert!(!diagnostics.contains(directory.path().to_string_lossy().as_ref()));
+    async fn combination_policy_enters_measured_at_twenty_mib() {
+        assert_startup_probe(20 * 1024 * 1024 + 17, "bytes=0-65535").await;
     }
 
     #[tokio::test]
-    async fn skykakapo_hash_mismatch_writes_redacted_failure_diagnostics() {
+    async fn below_floor_download_keeps_legacy_ordering() {
+        assert_startup_probe(1024, "bytes=0-0").await;
+    }
+
+    async fn assert_startup_probe(size: usize, expected_probe: &'static str) {
+        use super::test_server::{TestListener, read_request, write_all};
+        let bytes = vec![59u8; size];
+        let served = bytes.clone();
+        let (listener, address) = TestListener::bind().unwrap();
+        let server = thread::spawn(move || {
+            let mut probe = listener.accept().unwrap();
+            let request = String::from_utf8(read_request(&mut probe).unwrap()).unwrap();
+            assert!(
+                request
+                    .lines()
+                    .any(|line| { line.eq_ignore_ascii_case(&format!("range: {expected_probe}")) }),
+                "unexpected first request: {request}"
+            );
+            let end = expected_probe
+                .strip_prefix("bytes=0-")
+                .unwrap()
+                .parse::<usize>()
+                .unwrap();
+            write_all(&mut probe, format!("HTTP/1.1 206 Partial Content\r\nContent-Range: bytes 0-{end}/{size}\r\nContent-Length: {}\r\nConnection: close\r\n\r\n", end + 1).as_bytes()).unwrap();
+            write_all(&mut probe, &served[..=end]).unwrap();
+            drop(probe);
+
+            let mut body = listener.accept().unwrap();
+            let request = String::from_utf8(read_request(&mut body).unwrap()).unwrap();
+            assert!(!request.to_ascii_lowercase().contains("\r\nrange:"));
+            write_all(
+                &mut body,
+                format!("HTTP/1.1 200 OK\r\nContent-Length: {size}\r\nConnection: close\r\n\r\n")
+                    .as_bytes(),
+            )
+            .unwrap();
+            for chunk in served.chunks(64 * 1024) {
+                write_all(&mut body, chunk).unwrap();
+            }
+        });
+        let directory = tempdir().unwrap();
+        let downloader = Downloader::new(
+            reqwest::Client::builder().no_proxy().build().unwrap(),
+            directory.path().to_path_buf(),
+            Arc::new(AtomicBool::new(false)),
+        );
+        let release = artifact(format!("http://{address}/fixture.zip"), &bytes);
+        let network = NetworkSettings {
+            accelerators_enabled: false,
+            accelerators: vec![crate::domain::settings::Accelerator {
+                prefix: format!("https://{address}/"),
+                enabled: true,
+            }],
+            ..NetworkSettings::default()
+        };
+        let path = downloader
+            .download(&release, &network, |_| {})
+            .await
+            .unwrap();
+        assert_eq!(fs::read(path).unwrap(), bytes);
+        server.join().unwrap();
+    }
+
+    #[tokio::test]
+    async fn skykakapo_hash_mismatch_preserves_error_context() {
         let bytes = b"unexpected SkyKakapo payload";
         let url = serve_once(bytes.to_vec(), "200 OK");
         let directory = tempdir().unwrap();
-        let mut release = artifact(url.clone(), bytes);
+        let mut release = artifact(url, bytes);
         release.file_name = "skykakapo-158.0.1-test.win64-sse3.7z".to_owned();
         release.integrity = Some(Integrity::Sha256("0".repeat(64)));
         let downloader = Downloader::new(
             reqwest::Client::new(),
             directory.path().to_path_buf(),
             Arc::new(AtomicBool::new(false)),
-        )
-        .with_diagnostics(Some(directory.path().to_path_buf()));
+        );
 
         assert!(matches!(
             downloader
                 .download(&release, &NetworkSettings::default(), |_| {})
                 .await,
-            Err(crate::services::ServiceError::HashMismatch { .. })
+            Err(crate::services::ServiceError::HashMismatch { expected, actual })
+                if expected == "0".repeat(64) && actual == hex::encode(Sha256::digest(bytes))
         ));
-        let content = fs::read_to_string(directory.path().join("download-policy.jsonl")).unwrap();
-        let value: serde_json::Value = serde_json::from_str(content.trim_end()).unwrap();
-        assert_eq!(value["status"], "failed");
-        assert_eq!(value["failure"]["kind"], "hash_mismatch");
-        assert_eq!(value["failure"]["host"], "127.0.0.1");
-        assert_eq!(value["failure"]["bytes"], bytes.len() as u64);
-        assert_eq!(value["failure"]["expected_sha256"], "0".repeat(64));
-        assert_eq!(
-            value["failure"]["actual_sha256"],
-            hex::encode(Sha256::digest(bytes))
-        );
-        assert!(!content.contains(url.as_str()));
-        assert!(!content.contains(directory.path().to_string_lossy().as_ref()));
-    }
-    #[tokio::test]
-    async fn below_floor_download_never_creates_policy_diagnostics() {
-        let bytes = b"small body".to_vec();
-        let url = serve_once(bytes.clone(), "200 OK");
-        let directory = tempdir().unwrap();
-        let downloader = Downloader {
-            diagnostics_dir: Some(directory.path().to_path_buf()),
-            ..Downloader::new(
-                reqwest::Client::new(),
-                directory.path().to_path_buf(),
-                Arc::new(AtomicBool::new(false)),
-            )
-        };
-        let path = downloader
-            .download(&artifact(url, &bytes), &NetworkSettings::default(), |_| {})
-            .await
-            .unwrap();
-        assert_eq!(fs::read(path).unwrap(), bytes);
-        assert!(!directory.path().join("download-policy.jsonl").exists());
+        assert!(!downloader.cached_path(&release).exists());
     }
 }

@@ -1,6 +1,5 @@
 //! Transport observations affect mirror scheduling, never release identity or trust.
 
-use super::diagnostics::DownloadDiagnostics;
 use crate::services::{
     ServiceError,
     http::{url_uses_accelerator, wait_for_cancellation},
@@ -40,7 +39,6 @@ pub(super) async fn order_candidates(
     direct_hosts: &HashSet<String>,
     expected_size: Option<u64>,
     cancellation: &AtomicBool,
-    diagnostics: Option<&DownloadDiagnostics>,
 ) -> Result<Vec<Url>, ServiceError> {
     let mut accelerated: Vec<_> = candidates
         .iter()
@@ -60,14 +58,7 @@ pub(super) async fn order_candidates(
             }
         });
     }
-    rank_by_probe(
-        client,
-        &mut accelerated,
-        expected_size,
-        cancellation,
-        diagnostics,
-    )
-    .await?;
+    rank_by_probe(client, &mut accelerated, expected_size, cancellation).await?;
     let mut ordered: Vec<_> = accelerated.into_iter().map(|(_, url)| url).collect();
     ordered.extend(
         candidates
@@ -85,20 +76,12 @@ pub(super) async fn order_official_candidates(
     candidates: Vec<Url>,
     expected_size: Option<u64>,
     cancellation: &AtomicBool,
-    diagnostics: Option<&DownloadDiagnostics>,
 ) -> Result<Vec<Url>, ServiceError> {
     if candidates.len() < 2 {
         return Ok(candidates);
     }
     let mut ranked: Vec<_> = candidates.into_iter().enumerate().collect();
-    rank_by_probe(
-        client,
-        &mut ranked,
-        expected_size,
-        cancellation,
-        diagnostics,
-    )
-    .await?;
+    rank_by_probe(client, &mut ranked, expected_size, cancellation).await?;
     Ok(ranked.into_iter().map(|(_, url)| url).collect())
 }
 
@@ -107,13 +90,12 @@ async fn rank_by_probe(
     candidates: &mut [(usize, Url)],
     expected_size: Option<u64>,
     cancellation: &AtomicBool,
-    diagnostics: Option<&DownloadDiagnostics>,
 ) -> Result<(), ServiceError> {
     let mut failed = HashSet::new();
     let mut winner = None;
     {
         let mut probes = stream::iter(candidates.iter().map(|(index, url)| async move {
-            let result = probe(client, url, expected_size, diagnostics).await;
+            let result = probe(client, url, expected_size).await;
             (*index, result)
         }))
         .buffer_unordered(3);
@@ -141,11 +123,7 @@ async fn probe(
     client: &Client,
     url: &Url,
     expected_size: Option<u64>,
-    diagnostics: Option<&DownloadDiagnostics>,
 ) -> Result<bool, reqwest::Error> {
-    if let Some(diagnostics) = diagnostics {
-        diagnostics.request();
-    }
     let mut response = client
         .get(url.clone())
         .header(RANGE, "bytes=0-0")
@@ -227,7 +205,6 @@ pub(super) struct SamplingRound<'a> {
     total: u64,
     maximum: usize,
     deadline: tokio::time::Instant,
-    diagnostics: Option<&'a DownloadDiagnostics>,
     pending: Vec<(
         String,
         std::sync::Arc<super::segments::RequestObservation>,
@@ -235,18 +212,12 @@ pub(super) struct SamplingRound<'a> {
     )>,
 }
 impl<'a> SamplingRound<'a> {
-    pub fn new(
-        total: u64,
-        max_parallel: usize,
-        budget: Duration,
-        diagnostics: Option<&'a DownloadDiagnostics>,
-    ) -> Self {
+    pub fn new(total: u64, max_parallel: usize, budget: Duration) -> Self {
         let deadline = tokio::time::Instant::now() + budget;
         Self {
             total,
             maximum: max_parallel.min(3),
             deadline,
-            diagnostics,
             pending: Vec::new(),
         }
     }
@@ -259,9 +230,6 @@ impl<'a> SamplingRound<'a> {
     ) {
         if self.pending.len() >= self.maximum || tokio::time::Instant::now() >= self.deadline {
             return;
-        }
-        if let Some(diagnostics) = self.diagnostics {
-            diagnostics.request();
         }
         let total = self.total;
         let origin = url.origin().ascii_serialization();
@@ -382,7 +350,7 @@ mod tests {
         }).unwrap();
         let client = Client::builder().no_proxy().build().unwrap();
         let cancel = AtomicBool::new(false);
-        let mut round = SamplingRound::new(33554432, 2, Duration::from_secs(3), None);
+        let mut round = SamplingRound::new(33554432, 2, Duration::from_secs(3));
         for (index, path) in ["slow", "fast"].into_iter().enumerate() {
             round.admit(
                 &client,
@@ -443,7 +411,7 @@ mod tests {
         part.file.write_all(b"retained").unwrap();
         assert!(matches!(
             downloader
-                .download_measured(&artifact, &mut part, urls, &hosts, &mut |_| {}, None)
+                .download_measured(&artifact, &mut part, urls, &hosts, &mut |_| {})
                 .await,
             Err(crate::services::ServiceError::Cancelled)
         ));
@@ -466,7 +434,7 @@ mod tests {
         }).unwrap();
         let client = Client::builder().no_proxy().build().unwrap();
         let cancel = AtomicBool::new(false);
-        let mut round = SamplingRound::new(33554432, 3, Duration::from_secs(3), None);
+        let mut round = SamplingRound::new(33554432, 3, Duration::from_secs(3));
         round.admit(
             &client,
             4,
@@ -521,7 +489,7 @@ mod tests {
             .unwrap();
             let client = Client::builder().no_proxy().build().unwrap();
             let cancel = AtomicBool::new(false);
-            let mut round = SamplingRound::new(33554432, 1, Duration::from_secs(3), None);
+            let mut round = SamplingRound::new(33554432, 1, Duration::from_secs(3));
             round.admit(
                 &client,
                 0,
@@ -551,7 +519,7 @@ mod tests {
         let client = Client::builder().no_proxy().build().unwrap();
         let cancel = AtomicBool::new(false);
         let started = Instant::now();
-        let mut round = SamplingRound::new(33554432, 3, Duration::from_millis(80), None);
+        let mut round = SamplingRound::new(33554432, 3, Duration::from_millis(80));
         for index in 0..4 {
             round.admit(
                 &client,
@@ -589,7 +557,6 @@ mod tests {
                 &HashSet::from(["127.0.0.1".into()]),
                 Some(9),
                 &AtomicBool::new(false),
-                None,
             ),
         )
         .await
@@ -626,7 +593,6 @@ mod tests {
                 &HashSet::from(["127.0.0.1".into()]),
                 None,
                 &cancellation,
-                None,
             ),
         )
         .await
@@ -698,7 +664,6 @@ mod tests {
             &HashSet::from(["127.0.0.1".into()]),
             Some(3),
             &AtomicBool::new(false),
-            None,
         )
         .await
         .unwrap();
@@ -753,7 +718,6 @@ mod tests {
             &HashSet::from(["127.0.0.1".into()]),
             Some(1),
             &AtomicBool::new(false),
-            None,
         )
         .await
         .unwrap();
@@ -790,7 +754,6 @@ mod tests {
                 vec![slow.clone(), fast.clone()],
                 Some(9),
                 &AtomicBool::new(false),
-                None,
             ),
         )
         .await
@@ -829,7 +792,6 @@ mod tests {
                 &HashSet::from(["127.0.0.1".into()]),
                 Some(1),
                 &AtomicBool::new(false),
-                None,
             ),
         )
         .await

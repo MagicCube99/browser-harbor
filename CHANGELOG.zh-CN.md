@@ -2,6 +2,12 @@
 
 [English](CHANGELOG.md) · 简体中文
 
+## v0.9.12 — 2026-12-24
+
+- 优化 GitHub 大文件下载：启动时根据小段数据的实际传输速度选择加速线路，而不是优先选最先响应的线路。官方回退与下载完整性校验保持不变。
+- 移除 Firefox、LibreWolf、Floorp 和 Zen 1.x 的 Libportable 固定版本上限。Firefox 和 LibreWolf 仍要求 115 及以上，Floorp 要求 12 及以上，Zen 要求 1.23 及以上的 1.x 版本。安装完成前仍会验证便携运行时。
+- 浏览器快捷方式改用 Windows 原生方式创建，不再启动 PowerShell。
+
 ## v0.9.11 — 2026-12-21
 
 - 修复 SkyKakapo Stable 下载反复触发完整性校验失败的问题：现在会将官网当前稳定版信息与 SourceForge 对应版本目录互相核对文件名、下载地址与 SHA-256，再下载经核验的安装包；严格完整性校验保持不变。

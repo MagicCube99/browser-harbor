@@ -16,8 +16,7 @@ use tempfile::tempdir;
 use super::{
     BODY_FONT_SIZE, BrowserHarborApp, DetailTab, LIGHT_PALETTE, ProgramIdentity, StatusTone,
     chrome_plus_update_button_label, chrome_plus_update_hover, configure_context,
-    create_auto_shortcut, download_diagnostics_dir, installed_channel_label, relation_status,
-    set_language,
+    create_auto_shortcut, installed_channel_label, relation_status, set_language,
 };
 use crate::{
     app::{
@@ -1313,7 +1312,6 @@ fn app_with_operation_receiver(
         allow_local_package: false,
         allow_signed_metadata_cache: true,
         cached_release: None,
-        diagnostics_dir: None,
     });
     operation.receiver = receiver;
     let state = AppState::new(
@@ -3169,15 +3167,4 @@ fn catsxp_downgrade_does_not_claim_an_equal_base_version() {
     harness.run();
     harness.get_by_label("确认降级浏览器");
     assert!(harness.query_by_label("当前 EXE 的基础版本相同，但无法确认渠道或 Beta 修订。继续将安装当前选择的渠道和修订。").is_none());
-}
-
-#[test]
-fn download_diagnostics_live_below_the_config_directory_logs_folder() {
-    let config = PathBuf::from(r"C:\Users\me\AppData\Local\browser-harbor\BrowserHarbor.json");
-    assert_eq!(
-        download_diagnostics_dir(&config),
-        Some(PathBuf::from(
-            r"C:\Users\me\AppData\Local\browser-harbor\logs"
-        ))
-    );
 }

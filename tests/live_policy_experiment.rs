@@ -23,7 +23,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-const COMBINATION_POLICY: &str = "measured_sequential_tight_eta";
 const SLOW_RATE_BYTES_PER_SECOND: u64 = 4 * 1024;
 /// The no-TUN fixture uses a faster loopback throttle so a full download stays bounded.
 const NO_TUN_RATE_BYTES_PER_SECOND: u64 = 16 * 1024;
@@ -52,23 +51,6 @@ fn smallest_embedded_artifact_at_least_16_mib() -> Artifact {
     artifact
 }
 
-fn read_single_diagnostics_line(directory: &std::path::Path) -> (String, serde_json::Value) {
-    let content = std::fs::read_to_string(directory.join("download-policy.jsonl"))
-        .expect("the experimental attempt must append one diagnostics line");
-    assert_eq!(content.lines().count(), 1, "one attempt, one line");
-    let value = serde_json::from_str(content.trim_end()).expect("diagnostics must be valid JSON");
-    (content, value)
-}
-
-fn assert_redacted(content: &str, forbidden: &[&str]) {
-    for value in forbidden {
-        assert!(
-            !content.contains(value),
-            "diagnostics leaked {value}: {content}"
-        );
-    }
-}
-
 /// Local HTTP/1.1 forwarder. One-byte and closed ranges up to 64 KiB are synthetic so the
 /// loopback mirror wins startup sampling; larger or open ranges are forwarded to the
 /// upstream mirror with the caller's Range preserved (redirects followed inside reqwest)
@@ -76,6 +58,7 @@ fn assert_redacted(content: &str, forbidden: &[&str]) {
 struct Forwarder {
     address: SocketAddr,
     stop: Arc<AtomicBool>,
+    body_bytes: Arc<AtomicU64>,
     accept: Option<JoinHandle<()>>,
 }
 
@@ -96,13 +79,16 @@ fn start_forwarder(upstream: String, size: u64, rate: u64) -> Forwarder {
     let address = listener.local_addr().expect("forwarder address");
     let stop = Arc::new(AtomicBool::new(false));
     let signal = stop.clone();
+    let body_bytes = Arc::new(AtomicU64::new(0));
+    let forwarded = body_bytes.clone();
     let accept = thread::spawn(move || {
         while !signal.load(Ordering::Relaxed) {
             match listener.accept() {
                 Ok((stream, _)) => {
                     let upstream = upstream.clone();
+                    let forwarded = forwarded.clone();
                     thread::spawn(move || {
-                        let _ = forward_connection(stream, &upstream, size, rate);
+                        let _ = forward_connection(stream, &upstream, size, rate, &forwarded);
                     });
                 }
                 Err(error) if error.kind() == std::io::ErrorKind::WouldBlock => {
@@ -115,6 +101,7 @@ fn start_forwarder(upstream: String, size: u64, rate: u64) -> Forwarder {
     Forwarder {
         address,
         stop,
+        body_bytes,
         accept: Some(accept),
     }
 }
@@ -137,6 +124,7 @@ fn forward_connection(
     upstream_url: &str,
     size: u64,
     rate: u64,
+    body_bytes: &AtomicU64,
 ) -> std::io::Result<()> {
     use reqwest::header::{ACCEPT_ENCODING, ACCEPT_RANGES, CONTENT_LENGTH, CONTENT_RANGE, RANGE};
 
@@ -233,6 +221,7 @@ fn forward_connection(
                 return;
             }
             sent = sent.saturating_add(chunk.len() as u64);
+            body_bytes.fetch_add(chunk.len() as u64, Ordering::Relaxed);
             let target = sent as f64 / rate as f64;
             let elapsed = started.elapsed().as_secs_f64();
             if target > elapsed {
@@ -245,7 +234,7 @@ fn forward_connection(
 
 #[tokio::test]
 #[ignore = "real network: downloads a signed artifact of at least 16 MiB over real TLS"]
-async fn healthy_real_download_completes_without_reprobe_or_switch() {
+async fn healthy_real_download_completes_and_verifies() {
     let artifact = smallest_embedded_artifact_at_least_16_mib();
     let network = NetworkSettings {
         proxy: None,
@@ -253,15 +242,13 @@ async fn healthy_real_download_completes_without_reprobe_or_switch() {
         ..NetworkSettings::default()
     };
     let cache = tempfile::tempdir().expect("cache dir");
-    let diagnostics = tempfile::tempdir().expect("diagnostics dir");
     let (direct, fallback) = HttpClient::download_clients(&network).expect("download clients");
     let downloader = Downloader::with_fallback_clients(
         direct,
         fallback,
         cache.path().to_path_buf(),
         Arc::new(AtomicBool::new(false)),
-    )
-    .with_diagnostics(Some(diagnostics.path().to_path_buf()));
+    );
 
     let path = downloader
         .download(&artifact, &network, |_| {})
@@ -271,27 +258,6 @@ async fn healthy_real_download_completes_without_reprobe_or_switch() {
     assert_eq!(
         std::fs::metadata(&path).expect("downloaded file").len(),
         artifact.size.expect("trusted size")
-    );
-
-    let (content, value) = read_single_diagnostics_line(diagnostics.path());
-    assert_eq!(value["policy"], COMBINATION_POLICY);
-    assert_eq!(value["status"], "completed");
-    assert_eq!(value["reprobes"], 0);
-    assert_eq!(value["switches"], 0);
-    assert_eq!(value["reason"], "none");
-    assert!(
-        value["http_requests"]
-            .as_u64()
-            .is_some_and(|count| count >= 1)
-    );
-    assert_redacted(
-        &content,
-        &[
-            artifact.urls.first().expect("official url").as_str(),
-            cache.path().to_string_lossy().as_ref(),
-            diagnostics.path().to_string_lossy().as_ref(),
-            "://",
-        ],
     );
 }
 
@@ -311,9 +277,8 @@ async fn slow_local_first_source_switches_to_the_real_cdn() {
     // the shared 1.5s sample window.
     let slow_upstream = format!("https://gh-proxy.com/{official}");
     let cache = tempfile::tempdir().expect("cache dir");
-    let diagnostics = tempfile::tempdir().expect("diagnostics dir");
 
-    // Legacy warm-up over the real mirror; cancel once enough remains for the measured floor.
+    // Warm-up over the real mirror; cancel once enough remains for the measured floor.
     let warm_network = NetworkSettings {
         proxy: None,
         timeout_seconds: 300,
@@ -370,7 +335,7 @@ async fn slow_local_first_source_switches_to_the_real_cdn() {
     );
     drop(warm);
 
-    let forwarder = start_forwarder(slow_upstream.clone(), size, SLOW_RATE_BYTES_PER_SECOND);
+    let forwarder = start_forwarder(slow_upstream, size, SLOW_RATE_BYTES_PER_SECOND);
     let local = format!(
         "http://127.0.0.1:{}/slow-artifact",
         forwarder.address.port()
@@ -388,7 +353,7 @@ async fn slow_local_first_source_switches_to_the_real_cdn() {
         }],
     };
     let mut artifact = artifact;
-    artifact.urls = vec![local.clone(), mirror.clone(), official.clone()];
+    artifact.urls = vec![local, mirror, official];
     let (direct, fallback) =
         HttpClient::download_clients(&combo_network).expect("download clients");
     let downloader = Downloader::with_fallback_clients(
@@ -396,8 +361,7 @@ async fn slow_local_first_source_switches_to_the_real_cdn() {
         fallback,
         cache.path().to_path_buf(),
         Arc::new(AtomicBool::new(false)),
-    )
-    .with_diagnostics(Some(diagnostics.path().to_path_buf()));
+    );
 
     let path = downloader
         .download(&artifact, &combo_network, |_| {})
@@ -409,43 +373,17 @@ async fn slow_local_first_source_switches_to_the_real_cdn() {
         size
     );
 
-    let (content, value) = read_single_diagnostics_line(diagnostics.path());
-    eprintln!(
-        "live policy experiment elapsed={:?} diagnostics={content}",
-        test_started.elapsed()
-    );
-    assert_eq!(value["policy"], COMBINATION_POLICY);
-    assert_eq!(value["status"], "switched");
-    assert!(value["reprobes"].as_u64().is_some_and(|count| count >= 1));
-    assert!(value["switches"].as_u64().is_some_and(|count| count >= 1));
-    assert_eq!(value["reason"], "switch");
+    let forwarded = forwarder.body_bytes.load(Ordering::Relaxed);
     assert!(
-        value["elapsed_ms"]
-            .as_u64()
-            .is_some_and(|elapsed| elapsed >= 15_000)
+        forwarded > 0 && forwarded < size - retained,
+        "the slow loopback source must start the body but not finish it: forwarded {forwarded} of {} bytes",
+        size - retained
     );
-    assert!(
-        value["http_requests"]
-            .as_u64()
-            .is_some_and(|count| count >= 1)
-    );
-    assert_redacted(
-        &content,
-        &[
-            official.as_str(),
-            mirror.as_str(),
-            slow_upstream.as_str(),
-            local.as_str(),
-            cache.path().to_string_lossy().as_ref(),
-            diagnostics.path().to_string_lossy().as_ref(),
-            "://",
-        ],
-    );
+    assert!(test_started.elapsed() >= Duration::from_secs(15));
 }
 
 /// No-TUN experiment: same artifact, same loopback slow source, same retained prefix.
-/// The production combination must complete and verify; a switch is recorded rather
-/// than required.
+/// The production combination must complete and verify; a switch is not required.
 #[tokio::test]
 #[ignore = "real network: no-TUN combination run, ~57 MiB via a built-in mirror"]
 async fn no_tun_combination_completes() {
@@ -457,7 +395,6 @@ async fn no_tun_combination_completes() {
     // intentionally absent so an unreachable official URL cannot stall the A/B.
     let mirror = format!("https://ghfast.top/{official}");
     let cache = tempfile::tempdir().expect("cache dir");
-    let diagnostics = tempfile::tempdir().expect("diagnostics dir");
 
     let warm_network = NetworkSettings {
         proxy: None,
@@ -517,15 +454,14 @@ async fn no_tun_combination_completes() {
         }],
     };
     let mut artifact = artifact;
-    artifact.urls = vec![local.clone(), mirror.clone()];
+    artifact.urls = vec![local, mirror];
     let (direct, fallback) = HttpClient::download_clients(&network).expect("download clients");
     let downloader = Downloader::with_fallback_clients(
         direct,
         fallback,
         cache.path().to_path_buf(),
         Arc::new(AtomicBool::new(false)),
-    )
-    .with_diagnostics(Some(diagnostics.path().to_path_buf()));
+    );
 
     let path = downloader
         .download(&artifact, &network, |_| {})
@@ -537,31 +473,13 @@ async fn no_tun_combination_completes() {
         size
     );
 
-    let (content, value) = read_single_diagnostics_line(diagnostics.path());
+    assert!(
+        started.elapsed() >= Duration::from_secs(15),
+        "the combination attempt must reach the first judgement window"
+    );
     eprintln!(
-        "no-tun combination elapsed={:?} diagnostics={content}",
-        started.elapsed()
-    );
-    assert_eq!(value["policy"], COMBINATION_POLICY);
-    assert!(
-        matches!(value["status"].as_str(), Some("completed" | "switched")),
-        "unexpected status: {content}"
-    );
-    assert!(
-        value["elapsed_ms"]
-            .as_u64()
-            .is_some_and(|elapsed| elapsed >= 15_000),
-        "the combination attempt must reach the first judgement window: {content}"
-    );
-    assert_redacted(
-        &content,
-        &[
-            official.as_str(),
-            mirror.as_str(),
-            local.as_str(),
-            cache.path().to_string_lossy().as_ref(),
-            diagnostics.path().to_string_lossy().as_ref(),
-            "://",
-        ],
+        "no-TUN combination elapsed={:?}, loopback body bytes={}",
+        started.elapsed(),
+        forwarder.body_bytes.load(Ordering::Relaxed)
     );
 }

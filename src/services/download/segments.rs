@@ -349,7 +349,6 @@ mod tests {
                     .collect(),
                 &std::collections::HashSet::new(),
                 &mut |_| {},
-                None,
             )
             .await;
         assert!(

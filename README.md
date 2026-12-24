@@ -61,9 +61,9 @@ Browser Harbor to set up.** Thank you both. Their projects remain under their ow
 
 - **14 browsers in one tiny portable EXE.** Eight Chromium-family and six Firefox-family
   targets in a single native Rust application — run the EXE and go.
-- **The fastest route, chosen automatically.** Prefers responsive official endpoints and
-  approved accelerators, switches away from stalled routes, and resumes interrupted
-  downloads — with the same mandatory integrity checks and no knobs to tune.
+- **Faster download routes, chosen automatically.** Ranks accelerator routes for large
+  GitHub downloads by sampled transfer speed, keeps the original source as a fallback,
+  and can switch routes or resume an interrupted transfer. Integrity checks still apply.
 - **Verified before anything is used.** Official metadata, Ed25519-signed release manifests
   and signed offline snapshots, SHA-256 checks on every download, plus an OpenPGP signature
   check for LibreWolf.

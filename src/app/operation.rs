@@ -181,9 +181,6 @@ pub struct StartOperationRequest {
     pub allow_local_package: bool,
     pub allow_signed_metadata_cache: bool,
     pub cached_release: Option<CachedReleaseMetadata>,
-    /// Runtime-only directory for the experimental local diagnostics file. Never
-    /// persisted into the configuration schema.
-    pub diagnostics_dir: Option<PathBuf>,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -372,8 +369,7 @@ async fn run_operation(
             fallback_client,
             request.cache_dir.clone(),
             cancellation.clone(),
-        )
-        .with_diagnostics(request.diagnostics_dir.clone());
+        );
         let runtime = download_chrome_plus_runtime(&downloader, &request, release, &emit).await?;
         let receipt = ChromePlusUpdateService::update(ChromePlusUpdateRequest {
             target,
@@ -624,8 +620,7 @@ async fn run_operation(
         fallback_client,
         request.cache_dir.clone(),
         cancellation.clone(),
-    )
-    .with_diagnostics(request.diagnostics_dir.clone());
+    );
     emit(OperationPhase::Preparing);
     let browser_artifact = if let Some(local) = request
         .target_config
@@ -2065,7 +2060,6 @@ mod tests {
                         release: release.clone(),
                         observed_at: unix_now(),
                     }),
-                    diagnostics_dir: None,
                 },
                 sender,
                 std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2112,7 +2106,6 @@ mod tests {
                 allow_local_package: false,
                 allow_signed_metadata_cache: true,
                 cached_release: None,
-                diagnostics_dir: None,
             },
             sender,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(true)),
@@ -2135,7 +2128,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn unsupported_libportable_is_rejected_before_using_a_browser_package() {
+    async fn high_firefox_version_reaches_local_package_preflight() {
         let directory = tempfile::tempdir().unwrap();
         let target = crate::domain::target::TargetId::Firefox;
         let mut release = descriptor();
@@ -2168,7 +2161,6 @@ mod tests {
                     release,
                     observed_at: unix_now(),
                 }),
-                diagnostics_dir: None,
             },
             sender,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2176,10 +2168,10 @@ mod tests {
         .await;
         let error = result
             .err()
-            .expect("unsupported browser must be rejected")
+            .expect("high Firefox version should reach package preflight")
             .to_string();
-        assert!(error.contains("Libportable"), "{error}");
-        assert!(error.contains("999.0"), "{error}");
+        assert!(error.contains("本地安装包不存在"), "{error}");
+        assert!(!error.contains("Libportable"), "{error}");
     }
 
     #[tokio::test]
@@ -2209,7 +2201,6 @@ mod tests {
                 allow_local_package: false,
                 allow_signed_metadata_cache: true,
                 cached_release: None,
-                diagnostics_dir: None,
             },
             sender,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2265,7 +2256,6 @@ mod tests {
                     release,
                     observed_at: unix_now(),
                 }),
-                diagnostics_dir: None,
             },
             sender,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),
@@ -2361,7 +2351,6 @@ mod tests {
                 allow_local_package: false,
                 allow_signed_metadata_cache: true,
                 cached_release: None,
-                diagnostics_dir: None,
             },
             sender,
             std::sync::Arc::new(std::sync::atomic::AtomicBool::new(false)),

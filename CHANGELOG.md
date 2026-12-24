@@ -2,6 +2,12 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.12 — 2026-12-24
+
+- Large GitHub downloads now prefer acceleration routes that transfer a small sample faster, rather than routes that merely respond sooner. Official fallback and download integrity checks are unchanged.
+- Removed hard-coded Libportable version ceilings for Firefox, LibreWolf, Floorp, and Zen 1.x. Firefox and LibreWolf still require version 115 or later, Floorp requires 12 or later, and Zen requires 1.23 or later in the 1.x series. Portable setup is still verified before installation completes.
+- Browser shortcuts are now created directly through Windows without launching PowerShell.
+
 ## v0.9.11 — 2026-12-21
 
 - Fixed SkyKakapo Stable downloads repeatedly failing integrity verification: official release information is now cross-checked with the matching SourceForge version directory for the file name, download URL, and SHA-256 before the verified artifact is downloaded; strict integrity verification remains unchanged.
