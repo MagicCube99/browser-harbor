@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1798532904,
+  "generatedAt": 1798563117,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "160.6.12.5.6",
+      "version": "160.6.12.5.7",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_160_6_12_5_6.zip",
+        "fileName": "portable_x64_beta_160_6_12_5_7.zip",
         "format": "zip",
-        "size": 246138472,
+        "size": 246155619,
         "integrity": {
           "algorithm": "sha256",
-          "value": "a0143fb3d22e3510a9303e297074758688fdf9d1e426abbb4290af7b487f40fd"
+          "value": "18a22ee8c30c660e062d1c0d16d21060ad8cf522a60fb96628ae3392ec9e92c5"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_6.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_7.zip"
         ],
         "signatureUrl": null
       },
