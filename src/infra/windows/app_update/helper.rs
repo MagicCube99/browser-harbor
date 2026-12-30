@@ -1707,7 +1707,7 @@ mod tests {
 
     impl AdmissionFixture {
         fn new() -> Self {
-            let user = User::unelevated().unwrap();
+            let user = User::fixture_current().unwrap();
             let root = user_tmpdir("harbor helper admission ");
             let directory = Directory::open(root.path()).unwrap();
             let directory_path = directory.path().to_path_buf();
@@ -1947,7 +1947,7 @@ mod tests {
         }
 
         fn build(candidate_bytes: &[u8]) -> Self {
-            let user = User::unelevated().unwrap();
+            let user = User::fixture_current().unwrap();
             let signer = FeedSigner::deterministic();
             let keys = signer.keys();
             let root = user_tmpdir("harbor helper session ");
@@ -2780,7 +2780,7 @@ mod tests {
 
     impl WaitFixture {
         fn new() -> Self {
-            let user = User::unelevated().unwrap();
+            let user = User::fixture_current().unwrap();
             let root = user_tmpdir("harbor helper wait ");
             let directory = Directory::open(root.path()).unwrap();
             let target_name = TARGET_NAME.to_owned();

@@ -55,7 +55,20 @@ impl Drop for Local {
 }
 
 impl User {
+    #[allow(
+        dead_code,
+        reason = "production entry point; the integration fixture target uses fixture_current"
+    )]
     pub(super) fn unelevated() -> Result<Self, WinUpdateError> {
+        Self::from_current_token(true)
+    }
+
+    #[cfg(test)]
+    pub(super) fn fixture_current() -> Result<Self, WinUpdateError> {
+        Self::from_current_token(false)
+    }
+
+    fn from_current_token(require_unelevated: bool) -> Result<Self, WinUpdateError> {
         let mut raw = ptr::null_mut();
         // SAFETY: current process pseudo handle, with a valid output pointer.
         if unsafe { OpenProcessToken(GetCurrentProcess(), TOKEN_QUERY, &mut raw) } == 0 {
@@ -78,7 +91,7 @@ impl User {
         {
             return Err(WinUpdateError::win32("TokenElevation"));
         }
-        if elevation.TokenIsElevated != 0 {
+        if require_unelevated && elevation.TokenIsElevated != 0 {
             return Err(WinUpdateError::Unavailable("elevated process token"));
         }
         // SAFETY: size probe with null data pointer, followed by an aligned buffer.

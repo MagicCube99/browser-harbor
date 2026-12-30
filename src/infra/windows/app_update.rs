@@ -1749,7 +1749,7 @@ mod tests {
 
     impl SyntheticHandoff {
         fn new() -> Self {
-            let user = User::unelevated().unwrap();
+            let user = User::fixture_current().unwrap();
             // Use the user profile root when available so the inherited ancestor ACL is the
             // normal per-user profile ACL checked by `User::check_directory`.
             let base = test_base();
@@ -1849,7 +1849,7 @@ mod tests {
     #[test]
     fn stale_layout_and_candidate_are_rejected_before_helper_creation() {
         let valid = SyntheticHandoff::new();
-        let user = User::unelevated().unwrap();
+        let user = User::fixture_current().unwrap();
         let current = valid.current();
         let expectation = valid.expectation();
         validate_handoff(
@@ -2200,7 +2200,7 @@ mod tests {
 
     #[test]
     fn helper_copy_is_verified_pinned_and_never_overwrites_existing_file() {
-        let user = User::unelevated().unwrap();
+        let user = User::fixture_current().unwrap();
         let fixture = SyntheticHandoff::new();
         let pinned = copy_verified_helper(
             &user,
@@ -2374,7 +2374,7 @@ mod tests {
         ));
         let target = root.path().join(FIXTURE_TARGET_NAME);
         fs::write(&target, b"MZ fixture old Browser Harbor image").unwrap();
-        let user = User::unelevated().unwrap();
+        let user = User::fixture_current().unwrap();
         user.create_private_directory(&staging).unwrap();
         let directory = Directory::open(root.path()).unwrap();
         let context = startup::StartupContext {

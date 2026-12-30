@@ -957,7 +957,7 @@ mod tests {
 
     impl TrialFixture {
         fn new() -> Self {
-            let user = User::unelevated().unwrap();
+            let user = User::fixture_current().unwrap();
             let root = user_tmpdir("harbor trial fixture ");
             let old_root = user_tmpdir("harbor trial old ");
             let directory = Directory::open(root.path()).unwrap();
@@ -1048,7 +1048,7 @@ mod tests {
             let observation = self.observation();
             let admitted = admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &self.target_path,
                 &observation,
             )
@@ -1295,7 +1295,7 @@ mod tests {
         let observation = fixture.observation();
         let admitted = admit_observed(
             child,
-            User::unelevated().unwrap(),
+            User::fixture_current().unwrap(),
             &fixture.target_path,
             &observation,
         )
@@ -1370,8 +1370,13 @@ mod tests {
         let child = fixture.child();
         let observation = fixture.observation();
         let verbatim = PathBuf::from(format!(r"\\?\{}", fixture.target_path.display()));
-        let admitted =
-            admit_observed(child, User::unelevated().unwrap(), &verbatim, &observation).unwrap();
+        let admitted = admit_observed(
+            child,
+            User::fixture_current().unwrap(),
+            &verbatim,
+            &observation,
+        )
+        .unwrap();
         let (_reporter, waiter) = admitted.into_parts();
         assert_eq!(waiter.layout.target, fixture.target_path);
     }
@@ -1386,7 +1391,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &observation
             )),
@@ -1398,7 +1403,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &observation
             )),
@@ -1410,7 +1415,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &observation
             )),
@@ -1422,7 +1427,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &observation
             )),
@@ -1469,7 +1474,7 @@ mod tests {
             let child = fixture.child();
             let error = rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &bad,
                 &observation,
             ));
@@ -1491,7 +1496,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &observation
             )),
@@ -1509,7 +1514,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &fixture.observation()
             )),
@@ -1525,7 +1530,7 @@ mod tests {
         let child = fixture.child();
         let error = rejection(admit_observed(
             child,
-            User::unelevated().unwrap(),
+            User::fixture_current().unwrap(),
             &fixture.target_path,
             &fixture.observation(),
         ));
@@ -1565,7 +1570,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &fixture.observation()
             )),
@@ -1581,7 +1586,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &fixture.observation()
             )),
@@ -1595,7 +1600,7 @@ mod tests {
         let child = fixture.child();
         let error = rejection(admit_observed(
             child,
-            User::unelevated().unwrap(),
+            User::fixture_current().unwrap(),
             &fixture.target_path,
             &fixture.observation(),
         ));
@@ -1643,7 +1648,7 @@ mod tests {
         let child = fixture.child();
         let error = rejection(admit_observed(
             child,
-            User::unelevated().unwrap(),
+            User::fixture_current().unwrap(),
             &fixture.target_path,
             &mismatched,
         ));
@@ -1659,7 +1664,7 @@ mod tests {
         let child = fixture.child();
         let error = rejection(admit_observed(
             child,
-            User::unelevated().unwrap(),
+            User::fixture_current().unwrap(),
             &fixture.target_path,
             &mismatched,
         ));
@@ -1676,7 +1681,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &zero_parent
             )),
@@ -1691,7 +1696,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &exited
             )),
@@ -1706,7 +1711,7 @@ mod tests {
         assert!(matches!(
             rejection(admit_observed(
                 child,
-                User::unelevated().unwrap(),
+                User::fixture_current().unwrap(),
                 &fixture.target_path,
                 &wrong_path
             )),
@@ -1729,7 +1734,7 @@ mod tests {
         child.gate = ChildHandle::fixture(foreign.child_handle(false).unwrap());
         let error = rejection(admit_observed(
             child,
-            User::unelevated().unwrap(),
+            User::fixture_current().unwrap(),
             &fixture.target_path,
             &observation,
         ));

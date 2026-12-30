@@ -1191,7 +1191,7 @@ mod tests {
 
     impl Fixture {
         fn new() -> Self {
-            let user = User::unelevated().unwrap();
+            let user = User::fixture_current().unwrap();
             let root = user_tmpdir("harbor startup fixture ");
             let directory = Directory::open(root.path()).unwrap();
             let target_path = directory.path().join(TARGET_NAME);
@@ -1725,7 +1725,7 @@ mod tests {
         let absent_target = absent_root.path().join(TARGET_NAME);
         fs::write(&absent_target, OLD_IMAGE).unwrap();
         let absent_directory = Directory::open(absent_root.path()).unwrap();
-        let absent_user = User::unelevated().unwrap();
+        let absent_user = User::fixture_current().unwrap();
         let absent_context = StartupContext {
             path: &absent_target,
             name: TARGET_NAME,
@@ -1742,7 +1742,7 @@ mod tests {
         let empty_target = empty_root.path().join(TARGET_NAME);
         fs::write(&empty_target, OLD_IMAGE).unwrap();
         let empty_directory = Directory::open(empty_root.path()).unwrap();
-        let empty_user = User::unelevated().unwrap();
+        let empty_user = User::fixture_current().unwrap();
         let empty_staging = empty_directory
             .path()
             .join(format!(".browser-harbor-update-{}", Gate::key(TARGET_NAME)));

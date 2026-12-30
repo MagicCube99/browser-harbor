@@ -55,7 +55,7 @@ impl Fixture {
         let stage = root
             .path()
             .join(format!(".browser-harbor-update-{}", Gate::key(target)));
-        User::unelevated()
+        User::fixture_current()
             .unwrap()
             .create_private_directory(&stage)
             .unwrap();
@@ -1215,7 +1215,7 @@ fn path_checks_reject_alias_hard_link_and_unsafe_permissions() {
     use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
     let fixture = Fixture::new();
-    let user = User::unelevated().unwrap();
+    let user = User::fixture_current().unwrap();
     let private = fixture.path("private stage");
     user.create_private_directory(&private).unwrap();
     let stage = Directory::open(&private).unwrap();
