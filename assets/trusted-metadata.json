@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1798627564,
+  "generatedAt": 1798671961,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "160.6.12.5.8",
+      "version": "160.6.12.5.9",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_160_6_12_5_8.zip",
+        "fileName": "portable_x64_beta_160_6_12_5_9.zip",
         "format": "zip",
-        "size": 246241584,
+        "size": 246243043,
         "integrity": {
           "algorithm": "sha256",
-          "value": "810ff4de04ac29db0cf2ec02b7080372b3b5a3ee1951791a33db9105f50f825e"
+          "value": "3b781db501feea10fe9c37ea4c0f840bf3063ad707c3ae64dac63f8dff855718"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_8.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_9.zip"
         ],
         "signatureUrl": null
       },
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.64",
+      "version": "8.3.4191.69",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.64.x64.exe",
+        "fileName": "Vivaldi.8.3.4191.69.x64.exe",
         "format": "sevenzip",
-        "size": 160167848,
+        "size": 160173992,
         "integrity": {
           "algorithm": "sha256",
-          "value": "952e1563de5f34b1769d0516a85c4708c73b5eec4e64b5a793370031f7d4ba1f"
+          "value": "78faea7a6c5e39397db1e9074d8d3df7edd2f6bb817976820ca9ee19985fbd01"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.64.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.69.x64.exe"
         ],
         "signatureUrl": null
       },
