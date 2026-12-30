@@ -850,7 +850,7 @@ impl AdmittedHelper {
     }
 
     fn wait_old_exit_with(&self, timeout: Duration) -> Result<OldExitConfirmed, HelperError> {
-        let user = User::unelevated()?;
+        let user = User::for_update()?;
         wait_for_old_exit(
             &self.old_process,
             &self.old_frozen,
@@ -879,7 +879,7 @@ where
     I: IntoIterator<Item = OsString>,
 {
     let child = bootstrap::admit_helper(args)?;
-    let user = User::unelevated()?;
+    let user = User::for_update()?;
     let current_exe = std::env::current_exe().map_err(|source| {
         WinUpdateError::win32_source("current_exe for helper admission", source)
     })?;
@@ -916,7 +916,7 @@ where
     } = child;
     let boot = BootReply::new(reply, helper_ready, control.transaction, control.nonce);
     let outcome: Result<(LocalHelper, VerifiedCandidate, StableVersion), HelperError> = (|| {
-        let user = User::unelevated()?;
+        let user = User::for_update()?;
         let current_exe = std::env::current_exe().map_err(|source| {
             WinUpdateError::win32_source("current_exe for helper admission", source)
         })?;

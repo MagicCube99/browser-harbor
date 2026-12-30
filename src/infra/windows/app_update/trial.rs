@@ -579,7 +579,7 @@ where
     I: IntoIterator<Item = OsString>,
 {
     let child = bootstrap::admit_trial(args)?;
-    let user = User::unelevated()?;
+    let user = User::for_update()?;
     let current_exe = std::env::current_exe().map_err(|source| {
         WinUpdateError::win32_source("current_exe for trial admission", source)
     })?;

@@ -155,7 +155,7 @@ impl UpdateLayout {
 }
 
 fn validate_current_image(current: &CurrentImage) -> Result<User, WinUpdateError> {
-    let user = User::unelevated()?;
+    let user = User::for_update()?;
     user.check_directory(&current.directory, false)?;
     let image = image::open(&current.path, FILE_SHARE_READ, false)?;
     user.check_file(&image, &current.path)?;
@@ -376,7 +376,7 @@ pub fn try_dispatch_startup() -> Result<StartupDisposition, WinUpdateError> {
         ));
     }
     let current = CurrentImage::read()?;
-    let user = User::unelevated()?;
+    let user = User::for_update()?;
     user.check_directory(&current.directory, false)?;
     let gate = Gate::new(&current.directory, &current.name);
     let Some(shared) = gate.shared()? else {
@@ -589,7 +589,7 @@ fn begin_handoff_verified(
     current: &CurrentImage,
     expectation: &HandoffExpectation<'_>,
 ) -> Result<HandoffController, WinUpdateError> {
-    let user = User::unelevated()?;
+    let user = User::for_update()?;
     let (staging, candidate) = validate_handoff(&user, layout, occupancy, current, expectation)?;
     let gate = Gate::new(&layout.current.directory, &layout.current.name);
     ensure_exclusive_occupancy(occupancy, &gate)?;

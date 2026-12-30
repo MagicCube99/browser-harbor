@@ -68,6 +68,23 @@ impl User {
         Self::from_current_token(false)
     }
 
+    /// Update-path user check. Production requires the ordinary non-elevated token; test
+    /// builds reuse the same token inspection without rejecting an elevated CI runner.
+    #[allow(
+        dead_code,
+        reason = "used by product entry points not compiled into the fixture integration target"
+    )]
+    pub(super) fn for_update() -> Result<Self, WinUpdateError> {
+        #[cfg(test)]
+        {
+            Self::fixture_current()
+        }
+        #[cfg(not(test))]
+        {
+            Self::unelevated()
+        }
+    }
+
     fn from_current_token(require_unelevated: bool) -> Result<Self, WinUpdateError> {
         let mut raw = ptr::null_mut();
         // SAFETY: current process pseudo handle, with a valid output pointer.
