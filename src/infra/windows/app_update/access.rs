@@ -14,16 +14,16 @@ use std::{
 use windows_sys::Win32::{
     Foundation::{ERROR_INSUFFICIENT_BUFFER, GENERIC_ALL, GENERIC_WRITE, LocalFree},
     Security::{
-        ACCESS_ALLOWED_ACE, ACE_HEADER, ACL_SIZE_INFORMATION, AclSizeInformation,
+        ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
         Authorization::{
             ConvertSidToStringSidW, ConvertStringSecurityDescriptorToSecurityDescriptorW,
             ConvertStringSidToSidW, GetSecurityInfo, SE_FILE_OBJECT,
         },
-        DACL_SECURITY_INFORMATION, EqualSid, GetAce, GetAclInformation,
-        GetSecurityDescriptorControl, GetTokenInformation, INHERIT_ONLY_ACE, IsValidSid,
-        IsWellKnownSid, OWNER_SECURITY_INFORMATION, PSID, SE_DACL_PROTECTED, SECURITY_ATTRIBUTES,
-        TOKEN_ELEVATION, TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser,
-        WinBuiltinAdministratorsSid, WinLocalSystemSid,
+        DACL_SECURITY_INFORMATION, EqualSid, GetAclInformation, GetSecurityDescriptorControl,
+        GetTokenInformation, INHERIT_ONLY_ACE, IsValidSid, IsWellKnownSid,
+        OWNER_SECURITY_INFORMATION, PSID, SE_DACL_PROTECTED, SECURITY_ATTRIBUTES, TOKEN_ELEVATION,
+        TOKEN_QUERY, TOKEN_USER, TokenElevation, TokenUser, WinBuiltinAdministratorsSid,
+        WinLocalSystemSid,
     },
     Storage::FileSystem::{
         CreateDirectoryW, DELETE, FILE_APPEND_DATA, FILE_DELETE_CHILD, FILE_WRITE_ATTRIBUTES,
@@ -230,28 +230,46 @@ impl User {
         {
             return Err(reject());
         }
-        for index in 0..info.AceCount {
-            let mut raw = ptr::null_mut();
-            // SAFETY: index is within the validated ACL; Windows returns a pointer into it.
-            if unsafe { GetAce(dacl, index, &mut raw) } == 0 || raw.is_null() {
+        let acl_len = info.AclBytesInUse as usize;
+        if acl_len < size_of::<ACL>() || acl_len > 0x10_000 {
+            return Err(reject());
+        }
+        // SAFETY: `dacl` is a live, aligned ACL from the security descriptor and
+        // `AclBytesInUse` is its validated byte length from GetAclInformation.
+        let acl = unsafe { std::slice::from_raw_parts(dacl.cast::<u8>(), acl_len) };
+        let mut offset = size_of::<ACL>();
+        for _ in 0..info.AceCount {
+            let header_end = offset.checked_add(4).ok_or_else(reject)?;
+            if header_end > acl.len() {
                 return Err(reject());
             }
-            // SAFETY: live ACE from a validated ACL has an ACE_HEADER prefix.
-            let header = unsafe { &*raw.cast::<ACE_HEADER>() };
-            if u32::from(header.AceFlags) & INHERIT_ONLY_ACE != 0 {
+            let ace_type = acl[offset];
+            let ace_flags = acl[offset + 1];
+            let ace_size = usize::from(u16::from_le_bytes([acl[offset + 2], acl[offset + 3]]));
+            let next = offset
+                .checked_add(ace_size)
+                .filter(|&end| ace_size >= 4 && end <= acl.len())
+                .ok_or_else(reject)?;
+            offset = next;
+            if u32::from(ace_flags) & INHERIT_ONLY_ACE != 0 {
                 continue;
             }
-            match header.AceType {
+            match ace_type {
                 1 => continue, // Access denied ACEs never grant mutation rights.
-                0 if usize::from(header.AceSize) >= size_of::<ACCESS_ALLOWED_ACE>() + 4 => (),
+                0 if ace_size >= size_of::<ACCESS_ALLOWED_ACE>() + 4 => (),
                 _ => return Err(reject()),
             }
-            // SAFETY: basic ACCESS_ALLOWED_ACE has the documented inline SID layout.
-            let (mask, sid) = unsafe {
-                let ace = &*raw.cast::<ACCESS_ALLOWED_ACE>();
-                (ace.Mask, (&raw const ace.SidStart).cast_mut().cast())
-            };
-            // SAFETY: validated ACE prefix with space for the SID header.
+            let mask_bytes: [u8; 4] = acl[next - ace_size + 4..next - ace_size + 8]
+                .try_into()
+                .map_err(|_| reject())?;
+            let mask = u32::from_le_bytes(mask_bytes);
+            // Basic ACCESS_ALLOWED_ACE: SID starts after the ACE header and access mask.
+            let sid = acl[next - ace_size + 8..]
+                .as_ptr()
+                .cast_mut()
+                .cast::<c_void>();
+            // SAFETY: the ACE size and ACL bounds above cover the SID header; Windows
+            // IsValidSid validates the full SID structure within the copied ACE bytes.
             if unsafe { IsValidSid(sid) } == 0 {
                 return Err(reject());
             }

@@ -1499,7 +1499,7 @@ mod tests {
             schema: CONTROL_SCHEMA,
             role,
             transaction: [0x11; 16],
-            nonce: [0x22; 16],
+            nonce: super::super::image::random_bytes::<16>().unwrap(),
             target: r"C:\Users\test\Browser Harbor\BrowserHarbor.exe".to_owned(),
             old: image(3),
             new: image(4),
@@ -1680,7 +1680,7 @@ mod tests {
             kind,
             code,
             transaction: [0x33; 16],
-            nonce: [0x44; 16],
+            nonce: super::super::image::random_bytes::<16>().unwrap(),
             sequence: 1,
         }
     }
@@ -2136,7 +2136,14 @@ mod tests {
 
     #[test]
     fn admission_and_publish_reject_control_role_mismatch() {
-        let root = tempfile::tempdir().unwrap();
+        let base = std::env::temp_dir();
+        let canonical = std::fs::canonicalize(&base).unwrap_or(base);
+        let text = canonical.to_string_lossy();
+        let base = std::path::PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text));
+        let root = tempfile::Builder::new()
+            .prefix("harbor bootstrap ")
+            .tempdir_in(base)
+            .unwrap();
         let directory = super::super::image::Directory::open(root.path()).unwrap();
         let gate = super::super::gate::Gate::new(&directory, "target.exe");
         let shared = gate.shared().unwrap().unwrap();

@@ -1236,7 +1236,7 @@ fn derive_layout(control: &Control) -> Result<LayoutPaths, HelperError> {
     if control.transaction == [0u8; 16] {
         return Err(HelperError::ZeroTransaction);
     }
-    if control.nonce == [0u8; 16] {
+    if control.nonce.iter().all(|&byte| byte == 0) {
         return Err(HelperError::ZeroNonce);
     }
     let raw = Path::new(&control.target);
@@ -1576,6 +1576,9 @@ mod tests {
             .map(PathBuf::from)
             .filter(|path| path.is_dir())
             .unwrap_or_else(std::env::temp_dir);
+        let canonical = std::fs::canonicalize(&base).unwrap_or(base);
+        let text = canonical.to_string_lossy();
+        let base = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text));
         tempfile::Builder::new()
             .prefix(prefix)
             .tempdir_in(base)
@@ -1727,7 +1730,7 @@ mod tests {
                 schema: CONTROL_SCHEMA,
                 role: Role::Helper,
                 transaction: [0x31; 16],
-                nonce: [0x52; 16],
+                nonce: image::random_bytes::<16>().unwrap(),
                 target: target_path.to_str().unwrap().to_owned(),
                 old,
                 new: candidate,
@@ -1978,7 +1981,7 @@ mod tests {
                 schema: CONTROL_SCHEMA,
                 role: Role::Helper,
                 transaction: [0x61; 16],
-                nonce: [0x74; 16],
+                nonce: image::random_bytes::<16>().unwrap(),
                 target: target_path.to_str().unwrap().to_owned(),
                 old,
                 new,

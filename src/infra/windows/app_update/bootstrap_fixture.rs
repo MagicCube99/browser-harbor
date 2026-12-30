@@ -206,6 +206,12 @@ fn run_helper(h: &[Handle; 8]) -> u8 {
     {
         return 73;
     }
+    let Some(tx) = parse_array16(&control, br#""transaction":"#) else {
+        return 73;
+    };
+    let Some(nonce) = parse_array16(&control, br#""nonce":"#) else {
+        return 73;
+    };
     let mut feed = [0u8; 32];
     if !read_mapped(h[1], FILE_MAP_READ, 32_768, &mut feed)
         || &feed[..16] != b"BHFEED-SYNTHETIC"
@@ -243,6 +249,8 @@ fn run_helper(h: &[Handle; 8]) -> u8 {
         } else {
             status_frame(1, 1)
         };
+        frame[8..24].copy_from_slice(&tx);
+        frame[24..40].copy_from_slice(&nonce);
         if cfg!(boot_tx) {
             frame[8..24].fill(0x33);
         }

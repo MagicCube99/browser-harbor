@@ -10,7 +10,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rand_core::{OsRng, RngCore};
 use serde::{Deserialize, Serialize};
 use windows_sys::Win32::Storage::FileSystem::{FILE_SHARE_READ, ReplaceFileW};
 
@@ -1339,11 +1338,9 @@ fn path_present(path: &Path) -> Result<bool, WinUpdateError> {
 
 fn random_trial_nonce() -> Result<[u8; 16], WinUpdateError> {
     for _ in 0..8 {
-        let mut nonce = [0u8; 16];
-        OsRng
-            .try_fill_bytes(&mut nonce)
-            .map_err(|_| WinUpdateError::Unavailable("cannot generate a trial nonce"))?;
-        if nonce != [0u8; 16] {
+        let nonce = image::random_bytes::<16>()
+            .map_err(|()| WinUpdateError::Unavailable("cannot generate a trial nonce"))?;
+        if nonce.iter().any(|&byte| byte != 0) {
             return Ok(nonce);
         }
     }

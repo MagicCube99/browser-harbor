@@ -4,6 +4,7 @@ use std::{
     ffi::{OsStr, OsString},
     fs::{File, OpenOptions},
     io::{self, Read, Seek},
+    mem::MaybeUninit,
     os::windows::{
         ffi::{OsStrExt, OsStringExt},
         fs::OpenOptionsExt,
@@ -14,6 +15,9 @@ use std::{
 
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
+use windows_sys::Win32::Security::Cryptography::{
+    BCRYPT_USE_SYSTEM_PREFERRED_RNG, BCryptGenRandom,
+};
 use windows_sys::Win32::Storage::FileSystem::{
     BY_HANDLE_FILE_INFORMATION, DELETE, FILE_ATTRIBUTE_DIRECTORY, FILE_ATTRIBUTE_REPARSE_POINT,
     FILE_DISPOSITION_INFO, FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_ID_INFO,
@@ -359,6 +363,28 @@ fn check_ntfs(file: &File, path: &Path) -> Result<(), WinUpdateError> {
         return Err(WinUpdateError::unsafe_path(path));
     }
     Ok(())
+}
+
+/// Fill `N` bytes from the Windows system-preferred CSPRNG. The output buffer is never read
+/// before the API succeeds, so no fixed or zero-initialized value can become a nonce.
+pub(super) fn random_bytes<const N: usize>() -> Result<[u8; N], ()> {
+    let mut bytes = MaybeUninit::<[u8; N]>::uninit();
+    let len = u32::try_from(N).map_err(|_| ())?;
+    // SAFETY: `bytes` points to `N` writable bytes and BCryptGenRandom initializes all of
+    // them on success. A null algorithm handle selects the system-preferred RNG.
+    let status = unsafe {
+        BCryptGenRandom(
+            std::ptr::null_mut(),
+            bytes.as_mut_ptr().cast::<u8>(),
+            len,
+            BCRYPT_USE_SYSTEM_PREFERRED_RNG,
+        )
+    };
+    if status < 0 {
+        return Err(());
+    }
+    // SAFETY: the API returned success and filled every byte of the buffer.
+    Ok(unsafe { bytes.assume_init() })
 }
 
 pub(super) fn disk_path(path: &Path) -> Result<PathBuf, WinUpdateError> {

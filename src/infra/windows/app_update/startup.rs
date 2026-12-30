@@ -1162,6 +1162,9 @@ mod tests {
             .map(PathBuf::from)
             .filter(|path| path.is_dir())
             .unwrap_or_else(std::env::temp_dir);
+        let canonical = std::fs::canonicalize(&base).unwrap_or(base);
+        let text = canonical.to_string_lossy();
+        let base = PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text));
         tempfile::Builder::new()
             .prefix(prefix)
             .tempdir_in(base)

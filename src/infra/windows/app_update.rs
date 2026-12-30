@@ -69,7 +69,6 @@ use std::{
     time::{Duration, Instant},
 };
 
-use rand_core::{OsRng, RngCore};
 use windows_sys::Win32::Storage::FileSystem::FILE_SHARE_READ;
 
 use crate::services::app_update::{StagingArea, VerifiedHandoff};
@@ -475,7 +474,16 @@ const FIXTURE_TARGET_NAME: &str = "Browser Harbor fixture.exe";
 /// Test-only synthetic startup occupancy in a temporary directory. Production builds never
 /// include this constructor.
 #[cfg(test)]
+fn normalized_test_root(root: &Path) -> Result<PathBuf, WinUpdateError> {
+    let canonical = fs::canonicalize(root).map_err(|source| WinUpdateError::io(root, source))?;
+    let text = canonical.to_string_lossy();
+    Ok(PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text)))
+}
+
+#[cfg(test)]
 pub(crate) fn fixture_startup_occupancy(root: &Path) -> Result<StartupOccupancy, WinUpdateError> {
+    let root = normalized_test_root(root)?;
+    let root = root.as_path();
     let directory = Directory::open(root)?;
     let target = root.join(FIXTURE_TARGET_NAME);
     if !target.exists() {
@@ -505,6 +513,8 @@ pub(crate) fn fixture_startup_occupancy(root: &Path) -> Result<StartupOccupancy,
 /// include this constructor.
 #[cfg(test)]
 pub(crate) fn fixture_layout(root: &Path) -> Result<UpdateLayout, WinUpdateError> {
+    let root = normalized_test_root(root)?;
+    let root = root.as_path();
     let directory = Directory::open(root)?;
     let target = root.join(FIXTURE_TARGET_NAME);
     if !target.exists() {
@@ -850,17 +860,15 @@ fn copy_verified_helper<'a>(
 }
 
 fn random_bytes<const N: usize>() -> Result<[u8; N], WinUpdateError> {
-    let mut bytes = [0u8; N];
-    OsRng
-        .try_fill_bytes(&mut bytes)
-        .map_err(|_| WinUpdateError::Handoff("cannot generate handoff identifiers"))?;
-    Ok(bytes)
+    image::random_bytes::<N>()
+        .map_err(|()| WinUpdateError::Handoff("cannot generate handoff identifiers"))
 }
 
 fn random_nonce() -> Result<[u8; 16], WinUpdateError> {
     for _ in 0..8 {
-        let nonce = random_bytes::<16>()?;
-        if nonce != [0u8; 16] {
+        let nonce = image::random_bytes::<16>()
+            .map_err(|()| WinUpdateError::Handoff("cannot generate handoff identifiers"))?;
+        if nonce.iter().any(|&byte| byte != 0) {
             return Ok(nonce);
         }
     }
@@ -1209,6 +1217,23 @@ mod tests {
     const NEW_IMAGE: &[u8] = b"MZ synthetic new Browser Harbor image";
     const UNKNOWN_IMAGE: &[u8] = b"MZ unknown file must not be overwritten";
 
+    fn test_base() -> PathBuf {
+        let base = std::env::var_os("USERPROFILE")
+            .map(PathBuf::from)
+            .filter(|path| path.is_dir())
+            .unwrap_or_else(std::env::temp_dir);
+        let canonical = std::fs::canonicalize(&base).unwrap_or(base);
+        let text = canonical.to_string_lossy();
+        PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+    }
+
+    fn test_tempdir(prefix: &str) -> tempfile::TempDir {
+        tempfile::Builder::new()
+            .prefix(prefix)
+            .tempdir_in(test_base())
+            .unwrap()
+    }
+
     #[test]
     fn helper_exits_zero_only_after_a_verified_commit() {
         assert_eq!(HelperExit::Committed.code(), 0);
@@ -1255,10 +1280,7 @@ mod tests {
     }
 
     fn helper_fixture(cfgs: &[&str]) -> HelperFixture {
-        let root = tempfile::Builder::new()
-            .prefix("harbor handoff fixture ")
-            .tempdir()
-            .unwrap();
+        let root = test_tempdir("harbor handoff fixture ");
         let directory = Directory::open(root.path()).unwrap();
         fs::write(
             directory.path().join(FIXTURE_TARGET),
@@ -1284,7 +1306,7 @@ mod tests {
             schema: bootstrap::CONTROL_SCHEMA,
             role: Role::Helper,
             transaction: [0x11; 16],
-            nonce: [0x22; 16],
+            nonce: image::random_bytes::<16>().unwrap(),
             target: r"C:\synthetic\Browser Harbor.exe".to_owned(),
             old: Image {
                 id: Id {
@@ -1474,7 +1496,7 @@ mod tests {
         ));
 
         let mut wrong_nonce = base;
-        wrong_nonce.nonce = [0x44; 16];
+        wrong_nonce.nonce[0] ^= 0x01;
         assert!(matches!(
             read(wrong_nonce.encode().unwrap()),
             Err(BootstrapError::FrameMismatch)
@@ -1730,10 +1752,7 @@ mod tests {
             let user = User::unelevated().unwrap();
             // Use the user profile root when available so the inherited ancestor ACL is the
             // normal per-user profile ACL checked by `User::check_directory`.
-            let base = std::env::var_os("USERPROFILE")
-                .map(PathBuf::from)
-                .filter(|path| path.is_dir())
-                .unwrap_or_else(std::env::temp_dir);
+            let base = test_base();
             let root = tempfile::Builder::new()
                 .prefix(".harbor-handoff-layout-")
                 .tempdir_in(base)
@@ -2245,10 +2264,7 @@ mod tests {
 
     #[test]
     fn gate_upgrade_verifies_shared_baseline_and_never_downgrades() {
-        let root = tempfile::Builder::new()
-            .prefix("harbor gate upgrade ")
-            .tempdir()
-            .unwrap();
+        let root = test_tempdir("harbor gate upgrade ");
         let directory = Directory::open(root.path()).unwrap();
         let gate = Gate::new(&directory, FIXTURE_TARGET);
         let first = gate.shared().unwrap().unwrap();
@@ -2265,10 +2281,7 @@ mod tests {
             "exclusive gate blocks shared opens"
         );
 
-        let foreign_root = tempfile::Builder::new()
-            .prefix("harbor gate foreign ")
-            .tempdir()
-            .unwrap();
+        let foreign_root = test_tempdir("harbor gate foreign ");
         let foreign_directory = Directory::open(foreign_root.path()).unwrap();
         let foreign_gate = Gate::new(&foreign_directory, FIXTURE_TARGET);
         let foreign_shared = foreign_gate.shared().unwrap().unwrap();
@@ -2313,10 +2326,7 @@ mod tests {
         let focus = classify_normal_startup(Ok(StartupDisposition::HandledTermination));
         assert!(matches!(focus, NormalStartup::FocusExisting));
 
-        let root = tempfile::Builder::new()
-            .prefix("harbor normal startup ")
-            .tempdir()
-            .unwrap();
+        let root = test_tempdir("harbor normal startup ");
         let occupancy = fixture_startup_occupancy(root.path()).unwrap();
         let occupied = classify_normal_startup(Ok(StartupDisposition::Normal {
             occupancy: Box::new(occupancy),
@@ -2353,10 +2363,7 @@ mod tests {
 
     #[test]
     fn unresolved_transaction_directory_fails_closed_before_normal_start() {
-        let base = std::env::var_os("USERPROFILE")
-            .map(PathBuf::from)
-            .filter(|path| path.is_dir())
-            .unwrap_or_else(std::env::temp_dir);
+        let base = test_base();
         let root = tempfile::Builder::new()
             .prefix("harbor transaction state ")
             .tempdir_in(base)
@@ -2400,10 +2407,7 @@ mod tests {
 
     #[test]
     fn fixture_startup_occupancy_and_layout_are_isolated_and_releasable() {
-        let root = tempfile::Builder::new()
-            .prefix("harbor fixture startup ")
-            .tempdir()
-            .unwrap();
+        let root = test_tempdir("harbor fixture startup ");
         let mut occupancy = fixture_startup_occupancy(root.path()).unwrap();
         assert_eq!(occupancy.state(), OccupancyState::Shared);
         let layout = fixture_layout(root.path()).unwrap();

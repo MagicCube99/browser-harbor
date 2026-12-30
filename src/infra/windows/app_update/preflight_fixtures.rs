@@ -26,11 +26,17 @@ struct Fixture {
     root: tempfile::TempDir,
 }
 
+fn long_temp_base(base: std::path::PathBuf) -> std::path::PathBuf {
+    let canonical = std::fs::canonicalize(&base).unwrap_or(base);
+    let text = canonical.to_string_lossy();
+    std::path::PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+}
+
 impl Fixture {
     fn new() -> Self {
         let root = tempfile::Builder::new()
             .prefix("harbor preflight ")
-            .tempdir()
+            .tempdir_in(long_temp_base(std::env::temp_dir()))
             .unwrap();
         fs::copy(
             std::env::current_exe().unwrap(),

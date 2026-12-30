@@ -35,6 +35,12 @@ struct Fixture {
     _root: tempfile::TempDir,
 }
 
+fn long_temp_base(base: std::path::PathBuf) -> std::path::PathBuf {
+    let canonical = std::fs::canonicalize(&base).unwrap_or(base);
+    let text = canonical.to_string_lossy();
+    std::path::PathBuf::from(text.strip_prefix(r"\\?\").unwrap_or(&text))
+}
+
 impl Fixture {
     fn new() -> Self {
         Self::named(TARGET)
@@ -43,7 +49,7 @@ impl Fixture {
     fn named(target: &str) -> Self {
         let root = tempfile::Builder::new()
             .prefix("harbor transaction 空格 ")
-            .tempdir()
+            .tempdir_in(long_temp_base(std::env::temp_dir()))
             .unwrap();
         fs::write(root.path().join(target), OLD).unwrap();
         let stage = root
@@ -137,7 +143,7 @@ impl Fixture {
             schema: CONTROL_SCHEMA,
             role,
             transaction: [0x11; 16],
-            nonce: [0x22; 16],
+            nonce: image::random_bytes::<16>().unwrap(),
             target: target.to_string_lossy().into_owned(),
             old,
             new: image::Image {
@@ -221,7 +227,7 @@ fn alternate_volume_tempdir(same_volume: u64) -> Option<tempfile::TempDir> {
     for root in candidates {
         let Ok(temp) = tempfile::Builder::new()
             .prefix("harbor volume ")
-            .tempdir_in(&root)
+            .tempdir_in(long_temp_base(root))
         else {
             continue;
         };
