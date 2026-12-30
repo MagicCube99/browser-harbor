@@ -208,6 +208,114 @@ fn exact_translation(text: &str) -> Option<&'static str> {
         "构建" => "Build",
         "来源" => "Source",
         "当前版本" => "Current version",
+        "目标版本" => "Target version",
+        "待确认的新版本" => "New version pending confirmation",
+        "所选浏览器" => "Selected browser",
+        "正在验证新版本" => "Verifying the new version",
+        "正在检查新版本窗口…" => "Checking the new version window...",
+        "正在等待更新确认…" => "Waiting for update confirmation...",
+        "新版本窗口已就绪，等待更新确认…" => {
+            "The new version window is ready; waiting for update confirmation..."
+        }
+        "请勿关闭此窗口，等待更新确认。" => {
+            "Please keep this window open while the update is confirmed."
+        }
+        "此窗口处于只读保护状态，不会写入配置或启动浏览器。" => {
+            "This window is read-only and will not write configuration or start a browser."
+        }
+        "更新已验证" => "Update verified",
+        "更新并重启" => "Update and restart",
+        "更新 Browser Harbor" => "Update Browser Harbor",
+        "确认更新并重启" => "Confirm update and restart",
+        "取消更新" => "Cancel update",
+        "已验签的新版本" => "Verified new version",
+        "点击查看并确认更新" => "click to review and confirm the update",
+        "正在下载并校验 Browser Harbor 更新…" => {
+            "Downloading and verifying the Browser Harbor update..."
+        }
+        "正在准备更新并重启…" => "Preparing to update and restart...",
+        "正在取消更新…" => "Cancelling the update...",
+        "正在取消 Browser Harbor 更新…" => "Cancelling the Browser Harbor update...",
+        "已取消 Browser Harbor 更新" => "Browser Harbor update cancelled",
+        "将下载并校验新版本，保存当前配置后重启 Browser Harbor。更新期间请勿关闭程序；取消或失败不会修改原程序。" => {
+            "The new version will be downloaded and verified, then the current configuration will be saved and Browser Harbor will restart. Keep it open during the update; cancelling or failure leaves the original program unchanged."
+        }
+        "当前有浏览器任务或配置操作正在进行，完成后再更新 Browser Harbor" => {
+            "A browser task or configuration operation is running; finish it before updating Browser Harbor"
+        }
+        "当前有浏览器任务或配置操作正在进行，无法更新 Browser Harbor" => {
+            "A browser task or configuration operation is running; Browser Harbor cannot be updated now"
+        }
+        "更新失败：授权或校验未通过，请稍后重试或手动下载" => {
+            "Update failed: authorization or verification did not pass. Try again later or download manually."
+        }
+        "更新失败：授权已变化或不可用，请重新检查更新" => {
+            "Update failed: authorization changed or is unavailable. Check for updates again."
+        }
+        "更新下载失败，请检查网络后重试或手动下载" => {
+            "Update download failed. Check the network and try again, or download manually."
+        }
+        "更新失败：无法刷新更新授权，请稍后重试" => {
+            "Update failed: could not refresh update authorization. Try again later."
+        }
+        "更新失败，请稍后重试或手动下载" => {
+            "Update failed. Try again later or download manually."
+        }
+        "无法准备更新：程序所在位置不支持自动更新，请使用手动下载" => {
+            "Cannot prepare the update: this program location does not support automatic updates; download manually."
+        }
+        "无法启动更新程序：另一实例正在使用 Browser Harbor，请稍后重试" => {
+            "Cannot start the updater: another instance is using Browser Harbor; try again later."
+        }
+        "无法启动更新程序：更新助手未响应，已取消更新" => {
+            "Cannot start the updater: the update helper did not respond; the update was cancelled."
+        }
+        "无法启动更新程序，原程序保持不变；请重试或手动下载" => {
+            "Could not start the updater; the original program is unchanged. Try again or download manually."
+        }
+        "无法确认更新助手仍在运行，更新未完成" => {
+            "Could not confirm the update helper is still running; the update did not complete."
+        }
+        "无法保存当前配置，更新已取消" => {
+            "Could not save the current configuration; the update was cancelled."
+        }
+        "当前有浏览器任务正在进行，无法更新 Browser Harbor" => {
+            "A browser task is running; Browser Harbor cannot be updated now"
+        }
+        "当前正在检查浏览器渠道，无法更新 Browser Harbor" => {
+            "A browser channel observation is running; Browser Harbor cannot be updated now"
+        }
+        "正在重建管理器配置，无法更新 Browser Harbor" => {
+            "The manager configuration is being rebuilt; Browser Harbor cannot be updated now"
+        }
+        "配置加载失败，无法更新 Browser Harbor" => {
+            "The configuration failed to load; Browser Harbor cannot be updated now"
+        }
+        "有待确认的配置修复或重新定位，无法更新 Browser Harbor" => {
+            "A configuration repair or relocation is pending; Browser Harbor cannot be updated now"
+        }
+        "正在取消更新，完成后关闭窗口" => {
+            "Cancelling the update before closing the window"
+        }
+        "正在完成更新，请等待后关闭窗口" => {
+            "Completing the update before closing the window"
+        }
+        "更新已验证，正在恢复写入并打开主界面…" => {
+            "Update verified; enabling writes and opening the main window..."
+        }
+        "更新未确认，配置未写入；请关闭此窗口" => {
+            "Update not confirmed. Configuration was not written; please close this window."
+        }
+        "更新失败" => "Update failed",
+        "更新失败：新版本窗口未通过显示检查，配置未写入；请关闭此窗口" => {
+            "Update failed: The new version window did not pass the display check; configuration was not written. Please close this window."
+        }
+        "更新未确认：新版本窗口在确认前失败，配置未写入；请关闭此窗口" => {
+            "Update not confirmed: the new version window failed before confirmation; configuration was not written. Please close this window."
+        }
+        "更新未确认：未收到有效的提交记录，配置未写入；请关闭此窗口" => {
+            "Update not confirmed: no valid commit record was received; configuration was not written. Please close this window."
+        }
         "上游版本" => "Upstream version",
         "检查更新" => "Check for updates",
         "下载并安装" => "Download and install",
@@ -477,6 +585,10 @@ fn exact_translation(text: &str) -> Option<&'static str> {
         }
         "已取消渠道切换" => "Channel change cancelled",
         "自动保存已开启" => "Autosave on",
+        "自动保存已暂停" => "Autosave paused",
+        "更新准备中：配置已保存，写入已暂停" => {
+            "Preparing update: configuration saved; writes paused"
+        }
         "界面语言" => "Interface language",
         "切换界面语言" => "Switch interface language",
         "查看发布版本" => "View releases",
@@ -938,6 +1050,11 @@ mod tests {
         assert_eq!(translate("当前浏览器：Firefox"), "Current browser: Firefox");
         assert_eq!(translate("159.0（上次安装）"), "159.0 (last install)");
         assert_eq!(localized("检查更新"), "Check for updates");
+        assert_eq!(localized("自动保存已暂停"), "Autosave paused");
+        assert_eq!(
+            localized("更新准备中：配置已保存，写入已暂停"),
+            "Preparing update: configuration saved; writes paused"
+        );
         assert_eq!(localized("本地版本较新"), "Local is newer");
         assert_eq!(localized("加速站前缀"), "Accelerator prefix");
         assert_eq!(localized("当前配置文件"), "Current config file");
@@ -1019,7 +1136,44 @@ mod tests {
             translate("官方元数据不可用，使用签名发布清单"),
             "Official metadata unavailable; using the signed release manifest"
         );
+        assert_eq!(
+            localized("正在检查新版本窗口…"),
+            "Checking the new version window..."
+        );
+        assert_eq!(localized("更新已验证"), "Update verified");
+        assert_eq!(localized("更新失败"), "Update failed");
+        assert_eq!(
+            localized("更新未确认，配置未写入；请关闭此窗口"),
+            "Update not confirmed. Configuration was not written; please close this window."
+        );
 
+        set_language(Language::Chinese);
+        set_language(Language::English);
+        assert_eq!(localized("更新并重启"), "Update and restart");
+        assert_eq!(localized("确认更新并重启"), "Confirm update and restart");
+        assert_eq!(
+            localized("正在下载并校验 Browser Harbor 更新…"),
+            "Downloading and verifying the Browser Harbor update..."
+        );
+        assert_eq!(localized("取消更新"), "Cancel update");
+        assert_eq!(
+            localized("已取消 Browser Harbor 更新"),
+            "Browser Harbor update cancelled"
+        );
+        assert_eq!(
+            localized("无法启动更新程序：另一实例正在使用 Browser Harbor，请稍后重试"),
+            "Cannot start the updater: another instance is using Browser Harbor; try again later."
+        );
+        assert_eq!(
+            localized("更新失败：授权或校验未通过，请稍后重试或手动下载"),
+            "Update failed: authorization or verification did not pass. Try again later or download manually."
+        );
+        assert_eq!(
+            localized(
+                "将下载并校验新版本，保存当前配置后重启 Browser Harbor。更新期间请勿关闭程序；取消或失败不会修改原程序。"
+            ),
+            "The new version will be downloaded and verified, then the current configuration will be saved and Browser Harbor will restart. Keep it open during the update; cancelling or failure leaves the original program unchanged."
+        );
         set_language(Language::Chinese);
     }
 }

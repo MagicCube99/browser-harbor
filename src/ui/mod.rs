@@ -4,6 +4,8 @@ mod chrome_plus;
 mod dialogs;
 mod localization;
 mod network;
+mod self_update;
+pub mod trial;
 
 use std::{
     collections::{BTreeMap, BTreeSet},
@@ -30,6 +32,7 @@ use crate::{
             OperationPhase, StartOperationRequest, UpstreamCheck, start_operation,
         },
     },
+    config::ConfigError,
     domain::{
         release::{CpuBuild, ProviderKind, ReleaseChannel},
         settings::{Language, ThemeMode, WindowPosition},
@@ -45,6 +48,7 @@ use crate::{
 };
 
 pub const APP_TITLE: &str = "Browser Harbor";
+pub const SINGLE_INSTANCE_NAME: &str = r"Local\BrowserHarbor.SingleInstance";
 pub const BODY_FONT_SIZE: f32 = 12.5;
 pub(super) const FIELD_LABEL_WIDTH: f32 = 116.0;
 const RELEASES_URL: &str = "https://github.com/MagicCube99/browser-harbor/releases";
@@ -292,6 +296,24 @@ enum DetailTab {
     ChromePlus,
 }
 
+#[derive(Debug, thiserror::Error)]
+pub enum SelfUpdateFlushError {
+    #[error("cannot flush before self-update while a background operation is active")]
+    ActiveOperation,
+    #[error("cannot flush before self-update while a channel observation is running")]
+    ChannelObservation,
+    #[error("cannot flush before self-update while manager configuration is being rebuilt")]
+    RebuildingConfig,
+    #[error("cannot flush before self-update while configuration failed to load")]
+    StartupError,
+    #[error(
+        "cannot flush before self-update while a configuration repair or relocation is pending"
+    )]
+    PendingConfigurationRepair,
+    #[error(transparent)]
+    Config(#[from] ConfigError),
+}
+
 pub struct BrowserHarborApp {
     state: AppState,
     active_tab: DetailTab,
@@ -331,7 +353,10 @@ pub struct BrowserHarborApp {
     pending_window_position: Option<WindowPosition>,
     window_position_changed_at: Option<Instant>,
     close_after_operation: bool,
+    close_after_self_update: bool,
     rebuilding_config: bool,
+    self_update: self_update::SelfUpdateState,
+    startup_occupancy: Option<crate::infra::windows::app_update::StartupOccupancy>,
 }
 
 #[derive(Debug, Clone)]
@@ -429,7 +454,10 @@ impl BrowserHarborApp {
             pending_window_position: None,
             window_position_changed_at: None,
             close_after_operation: false,
+            close_after_self_update: false,
             rebuilding_config: false,
+            self_update: self_update::SelfUpdateState::default(),
+            startup_occupancy: None,
         };
         let target = app.state.selected_target();
         app.refresh_local_version(target);
@@ -444,13 +472,94 @@ impl BrowserHarborApp {
         }
     }
 
+    /// Normal startup constructor retaining the startup gate occupancy for this process.
+    /// A missing occupancy (unsupported/read-only location) still starts normally with manual
+    /// release links only.
+    pub fn with_startup_occupancy(
+        state: AppState,
+        occupancy: Option<crate::infra::windows::app_update::StartupOccupancy>,
+    ) -> Self {
+        let mut app = Self::new(state);
+        app.install_startup_occupancy(occupancy);
+        app
+    }
+
+    pub fn with_startup_error_and_occupancy(
+        state: AppState,
+        error: impl Into<String>,
+        occupancy: Option<crate::infra::windows::app_update::StartupOccupancy>,
+    ) -> Self {
+        let mut app = Self::with_startup_occupancy(state, occupancy);
+        app.startup_error = Some(error.into());
+        app
+    }
+
+    /// Normal startup with a non-fatal status notice (for example an unfinished update that
+    /// fell back to the old version or a cleanup warning) while retaining the occupancy.
+    pub fn with_startup_notice_and_occupancy(
+        state: AppState,
+        notice: impl Into<String>,
+        occupancy: Option<crate::infra::windows::app_update::StartupOccupancy>,
+    ) -> Self {
+        let mut app = Self::with_startup_occupancy(state, occupancy);
+        app.status_message = Some(notice.into());
+        app
+    }
+
     #[cfg(test)]
     pub fn state(&self) -> &AppState {
         &self.state
     }
 
+    fn self_update_blocker(&self) -> Option<SelfUpdateFlushError> {
+        if self.operation.is_some() {
+            return Some(SelfUpdateFlushError::ActiveOperation);
+        }
+        if self.channel_receiver.is_some() {
+            return Some(SelfUpdateFlushError::ChannelObservation);
+        }
+        if self.rebuilding_config {
+            return Some(SelfUpdateFlushError::RebuildingConfig);
+        }
+        if self.startup_error.is_some() {
+            return Some(SelfUpdateFlushError::StartupError);
+        }
+        if self
+            .health_dialog
+            .as_ref()
+            .is_some_and(|dialog| dialog.confirming_repair || dialog.pending_relocation.is_some())
+        {
+            return Some(SelfUpdateFlushError::PendingConfigurationRepair);
+        }
+        None
+    }
+
+    /// Saves pending configuration and the latest observed window position,
+    /// then freezes every UI configuration and window-position write for the
+    /// self-update handoff. Rejected or failed flushes leave the UI usable.
+    pub fn flush_for_self_update(&mut self) -> Result<(), SelfUpdateFlushError> {
+        if let Some(blocker) = self.self_update_blocker() {
+            return Err(blocker);
+        }
+        if self.state.is_write_frozen() {
+            return Err(SelfUpdateFlushError::Config(ConfigError::WriteFrozen {
+                path: self.state.config_path().to_path_buf(),
+            }));
+        }
+        if let Some(position) = self.observed_window_position
+            && self.state.draft().window_position != Some(position)
+        {
+            self.state
+                .update_draft(|settings| settings.window_position = Some(position));
+        }
+        self.pending_window_position = None;
+        self.window_position_changed_at = None;
+        self.state.flush_for_self_update()?;
+        Ok(())
+    }
+
     fn maybe_check_app_update(&mut self) {
-        if !self.auto_check_enabled || self.app_update_checked {
+        if !self.auto_check_enabled || self.app_update_checked || self.state.is_write_frozen() {
             return;
         }
         self.app_update_checked = true;
@@ -468,6 +577,10 @@ impl BrowserHarborApp {
     }
 
     fn poll_app_update(&mut self) {
+        if self.state.is_write_frozen() {
+            self.app_update_receiver = None;
+            return;
+        }
         let Some(receiver) = self.app_update_receiver.as_ref() else {
             return;
         };
@@ -540,6 +653,9 @@ impl BrowserHarborApp {
     }
 
     fn start_channel_observation(&mut self, target: TargetId) {
+        if self.state.is_write_frozen() || self.self_update.blocks_forms() {
+            return;
+        }
         let Some(config) = self.state.draft().targets.get(&target) else {
             return;
         };
@@ -902,6 +1018,8 @@ impl BrowserHarborApp {
             || !self.state.draft().auto_check_metadata
             || self.startup_error.is_some()
             || self.operation.is_some()
+            || self.state.is_write_frozen()
+            || self.self_update.blocks_forms()
         {
             return;
         }
@@ -1008,7 +1126,10 @@ impl BrowserHarborApp {
     }
 
     fn auto_save(&mut self) -> bool {
-        if self.startup_error.is_some() {
+        if self.startup_error.is_some()
+            || self.state.is_write_frozen()
+            || self.self_update.blocks_forms()
+        {
             return false;
         }
         match self.state.save_if_dirty() {
@@ -1028,6 +1149,9 @@ impl BrowserHarborApp {
     }
 
     fn track_window_position(&mut self, ctx: &egui::Context, position: Option<WindowPosition>) {
+        if self.state.is_write_frozen() {
+            return;
+        }
         let Some(position) = position else {
             return;
         };
@@ -1056,6 +1180,9 @@ impl BrowserHarborApp {
     }
 
     fn flush_window_position(&mut self) {
+        if self.state.is_write_frozen() {
+            return;
+        }
         if let Some(position) = self.observed_window_position
             && self.state.draft().window_position != Some(position)
         {
@@ -1092,7 +1219,10 @@ impl BrowserHarborApp {
         chrome_plus_expected_version: Option<String>,
         channel_change_confirmed: bool,
     ) {
-        if self.operation.is_some() {
+        if self.operation.is_some()
+            || self.state.is_write_frozen()
+            || self.self_update.blocks_forms()
+        {
             return;
         }
         if self.state.draft() != self.state.saved() && !self.auto_save() {
@@ -1406,29 +1536,50 @@ impl BrowserHarborApp {
     }
 
     fn handle_window_close(&mut self, ctx: &egui::Context) {
-        if ctx.input(|input| input.viewport().close_requested())
-            && let Some(operation) = &self.operation
-        {
-            ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
-            self.close_after_operation = true;
-            if self
-                .operation_phase
-                .as_ref()
-                .is_none_or(operation_cancelable)
-            {
-                operation.cancel();
-                self.status_message = Some(localized("正在取消任务，完成后关闭窗口"));
-            } else {
-                self.status_message = Some(localized("正在安全完成安装，请等待后关闭窗口"));
+        if ctx.input(|input| input.viewport().close_requested()) {
+            if self.self_update.confirmation_open() {
+                self.cancel_signed_update_confirmation();
+            }
+            if let Some(operation) = &self.operation {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.close_after_operation = true;
+                if self
+                    .operation_phase
+                    .as_ref()
+                    .is_none_or(operation_cancelable)
+                {
+                    operation.cancel();
+                    self.status_message = Some(localized("正在取消任务，完成后关闭窗口"));
+                } else {
+                    self.status_message = Some(localized("正在安全完成安装，请等待后关闭窗口"));
+                }
+            } else if self.self_update.is_job_active() {
+                ctx.send_viewport_cmd(egui::ViewportCommand::CancelClose);
+                self.close_after_self_update = true;
+                if self.self_update.phase() == self_update::SignedUpdatePhase::Preparing {
+                    if !self.self_update.cancel_requested() {
+                        self.cancel_signed_update_download();
+                        self.status_message = Some(localized("正在取消更新，完成后关闭窗口"));
+                    }
+                } else {
+                    self.status_message = Some(localized("正在完成更新，请等待后关闭窗口"));
+                }
             }
         }
         if self.close_after_operation && self.operation.is_none() {
             self.close_after_operation = false;
             ctx.send_viewport_cmd(egui::ViewportCommand::Close);
         }
+        if self.close_after_self_update && !self.self_update.is_job_active() {
+            self.close_after_self_update = false;
+            ctx.send_viewport_cmd(egui::ViewportCommand::Close);
+        }
     }
 
     fn select_target(&mut self, target: TargetId) {
+        if self.state.is_write_frozen() || self.self_update.blocks_forms() {
+            return;
+        }
         let previous = self.state.selected_target();
         if self.state.draft() != self.state.saved() && !self.auto_save() {
             return;
@@ -1665,6 +1816,7 @@ impl BrowserHarborApp {
         };
         let can_start = self.operation.is_none()
             && self.startup_error.is_none()
+            && !self.state.is_write_frozen()
             && self.state.draft() == self.state.saved();
         let path_valid = config.browser_root.is_some()
             && self.state.resolve_operation_paths(config.clone()).is_ok();
@@ -2069,6 +2221,9 @@ impl BrowserHarborApp {
         target: TargetId,
         config: crate::domain::settings::TargetConfig,
     ) -> bool {
+        if self.state.is_write_frozen() || self.self_update.blocks_forms() {
+            return false;
+        }
         if self.state.has_pending_chromeplus() && !self.auto_save() {
             return false;
         }
@@ -2097,6 +2252,7 @@ impl BrowserHarborApp {
 
     fn show_footer(&mut self, ui: &mut egui::Ui) {
         let palette = palette(ui);
+        let frozen = self.state.is_write_frozen();
         let operation_active = self.operation.is_some();
         let current_theme = self.state.draft().theme;
         let current_language = self.state.draft().language;
@@ -2104,6 +2260,17 @@ impl BrowserHarborApp {
             .available_app_update
             .as_ref()
             .map(|release| release.version.clone());
+        let self_update_active = self.self_update.is_job_active();
+        let signed_update_version = self.self_update.available_version();
+        let signed_update_enabled = self.signed_update_can_start();
+        let signed_update_status = self.self_update.progress_status();
+        let self_update_controls_enabled = !frozen && !self.self_update.blocks_forms();
+        let self_update_downloading =
+            self.self_update.phase() == self_update::SignedUpdatePhase::Preparing;
+        let self_update_cancel_enabled = self.self_update.can_request_cancel();
+        let settings_click_allowed = !self.self_update.blocks_forms();
+        let mut request_signed_update = false;
+        let mut cancel_signed_update = false;
         let mut requested_theme = None;
         let mut requested_language = None;
         let mut requested_tab = None;
@@ -2118,8 +2285,15 @@ impl BrowserHarborApp {
             });
         let identity_warning =
             identity_warning(&self.program_identity, self.state.selected_target());
-        let status = if let Some(error) = &error {
+        let status = if frozen {
+            Some((
+                "更新准备中：配置已保存，写入已暂停".to_owned(),
+                palette.accent,
+            ))
+        } else if let Some(error) = &error {
             Some((error.clone(), palette.error))
+        } else if let Some(text) = signed_update_status {
+            Some((text.to_owned(), palette.accent))
         } else if let Some(warning) = &identity_warning {
             Some((warning.clone(), palette.warning))
         } else if operation_active && self.close_after_operation {
@@ -2160,6 +2334,13 @@ impl BrowserHarborApp {
                             .show_percentage(),
                     );
                     ui.add_space(3.0);
+                } else if self_update_active {
+                    ui.add(
+                        egui::ProgressBar::new(0.0)
+                            .animate(true)
+                            .desired_width(ui.available_width()),
+                    );
+                    ui.add_space(3.0);
                 }
                 egui::Sides::new()
                     .height(24.0)
@@ -2170,9 +2351,13 @@ impl BrowserHarborApp {
                         ui,
                         |ui| {
                             ui.localized_label(
-                                RichText::new("自动保存已开启")
-                                    .size(11.0)
-                                    .color(palette.muted),
+                                RichText::new(if frozen {
+                                    "自动保存已暂停"
+                                } else {
+                                    "自动保存已开启"
+                                })
+                                .size(11.0)
+                                .color(palette.muted),
                             );
                             if let Some((text, color)) = &status {
                                 ui.separator();
@@ -2223,6 +2408,19 @@ impl BrowserHarborApp {
                             let version_response = ui.add(version_button);
                             egui::Popup::menu(&version_response).gap(-4.0).show(|ui| {
                                 ui.set_min_width(128.0);
+                                if let Some(version) = signed_update_version.as_ref()
+                                    && self_update::show_signed_update_menu_item(
+                                        ui,
+                                        version,
+                                        signed_update_enabled,
+                                    )
+                                {
+                                    request_signed_update = true;
+                                }
+                                if signed_update_version.is_some() {
+                                    ui.add_space(2.0);
+                                    ui.separator();
+                                }
                                 ui.horizontal(|ui| {
                                     for site in [ReleaseSite::GitHub, ReleaseSite::Gitee] {
                                         if release_site_button(
@@ -2249,87 +2447,92 @@ impl BrowserHarborApp {
                             version_response.on_hover_text(version_hover);
                             ui.add_space(5.0);
 
-                            let language_menu = egui::containers::menu::MenuButton::from_button(
-                                localized_button(if current_language == Language::English {
-                                    "EN"
-                                } else {
-                                    "中"
-                                })
-                                .min_size(egui::vec2(34.0, 24.0)),
-                            );
-                            let (language, _) = language_menu.ui(ui, |ui| {
-                                for (language, label) in
-                                    [(Language::Chinese, "中文"), (Language::English, "English")]
-                                {
-                                    if ui
-                                        .selectable_label(language == current_language, label)
-                                        .clicked()
-                                    {
-                                        requested_language = Some(language);
-                                        ui.close();
-                                    }
-                                }
-                            });
-                            language.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::Role::Button,
-                                    true,
-                                    format!(
-                                        "{}: {}",
-                                        localized("界面语言"),
-                                        if current_language == Language::English {
-                                            "English"
+                            ui.add_enabled_ui(self_update_controls_enabled, |ui| {
+                                let language_menu =
+                                    egui::containers::menu::MenuButton::from_button(
+                                        localized_button(if current_language == Language::English {
+                                            "EN"
                                         } else {
-                                            "中文"
-                                        }
-                                    ),
-                                )
-                            });
-                            language.localized_hover("切换界面语言");
-
-                            let theme = ui
-                                .menu_button("   ", |ui| {
-                                    ui.horizontal(|ui| {
-                                        for theme in
-                                            [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark]
+                                            "中"
+                                        })
+                                        .min_size(egui::vec2(34.0, 24.0)),
+                                    );
+                                let (language, _) = language_menu.ui(ui, |ui| {
+                                    for (language, label) in [
+                                        (Language::Chinese, "中文"),
+                                        (Language::English, "English"),
+                                    ] {
+                                        if ui
+                                            .selectable_label(language == current_language, label)
+                                            .clicked()
                                         {
-                                            if theme_icon_button(ui, theme, theme == current_theme)
-                                                .clicked()
-                                            {
-                                                requested_theme = Some(theme);
-                                                ui.close();
-                                            }
+                                            requested_language = Some(language);
+                                            ui.close();
                                         }
-                                    });
-                                })
-                                .response;
-                            let visuals = ui.style().interact(&theme);
-                            paint_theme_icon(
-                                ui.painter(),
-                                current_theme,
-                                theme.rect.left_center() + egui::vec2(13.0, 0.0),
-                                6.5,
-                                if theme.hovered() {
-                                    palette.accent_text
-                                } else {
-                                    palette.text
-                                },
-                                visuals.weak_bg_fill,
-                            );
-                            theme.widget_info(|| {
-                                egui::WidgetInfo::labeled(
-                                    egui::Role::Button,
-                                    true,
-                                    localized(format!(
-                                        "外观：{}",
-                                        localized(theme_label(current_theme))
-                                    )),
-                                )
+                                    }
+                                });
+                                language.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::Button,
+                                        true,
+                                        format!(
+                                            "{}: {}",
+                                            localized("界面语言"),
+                                            if current_language == Language::English {
+                                                "English"
+                                            } else {
+                                                "中文"
+                                            }
+                                        ),
+                                    )
+                                });
+                                language.localized_hover("切换界面语言");
                             });
-                            theme.localized_hover(format!(
-                                "外观：{}（点击切换）",
-                                localized(theme_label(current_theme))
-                            ));
+
+                            ui.add_enabled_ui(self_update_controls_enabled, |ui| {
+                                let theme = ui
+                                    .menu_button("   ", |ui| {
+                                        ui.horizontal(|ui| {
+                                            for theme in [ThemeMode::System, ThemeMode::Light, ThemeMode::Dark]
+                                            {
+                                                if theme_icon_button(ui, theme, theme == current_theme)
+                                                    .clicked()
+                                                {
+                                                    requested_theme = Some(theme);
+                                                    ui.close();
+                                                }
+                                            }
+                                        });
+                                    })
+                                    .response;
+                                let visuals = ui.style().interact(&theme);
+                                paint_theme_icon(
+                                    ui.painter(),
+                                    current_theme,
+                                    theme.rect.left_center() + egui::vec2(13.0, 0.0),
+                                    6.5,
+                                    if theme.hovered() {
+                                        palette.accent_text
+                                    } else {
+                                        palette.text
+                                    },
+                                    visuals.weak_bg_fill,
+                                );
+                                theme.widget_info(|| {
+                                    egui::WidgetInfo::labeled(
+                                        egui::Role::Button,
+                                        true,
+                                        localized(format!(
+                                            "外观：{}",
+                                            localized(theme_label(current_theme))
+                                        )),
+                                    )
+                                });
+                                theme.localized_hover(format!(
+                                    "外观：{}（点击切换）",
+                                    localized(theme_label(current_theme))
+                                ));
+                            });
 
                             let network =
                                 ui.add_sized([30.0, 24.0], localized_button("").frame(false));
@@ -2378,6 +2581,7 @@ impl BrowserHarborApp {
                                     "全局设置：下载加速、代理、超时与缓存清理"
                                 })
                                 .clicked()
+                                && settings_click_allowed
                             {
                                 requested_tab = Some(if network_active {
                                     DetailTab::Overview
@@ -2400,6 +2604,16 @@ impl BrowserHarborApp {
                                             .min_size(egui::vec2(82.0, 26.0)),
                                     )
                                     .clicked();
+                            } else if self_update_downloading {
+                                cancel_signed_update = ui
+                                    .add_enabled(
+                                        self_update_cancel_enabled,
+                                        localized_button("取消更新")
+                                            .fill(palette.control)
+                                            .stroke(Stroke::new(1.0, palette.border))
+                                            .min_size(egui::vec2(82.0, 26.0)),
+                                    )
+                                    .clicked();
                             }
                         },
                     );
@@ -2408,7 +2622,13 @@ impl BrowserHarborApp {
         if cancel_operation && let Some(operation) = &self.operation {
             operation.cancel();
         }
-        if let Some(theme) = requested_theme {
+        if request_signed_update {
+            self.request_signed_app_update();
+        }
+        if cancel_signed_update {
+            self.cancel_signed_update_download();
+        }
+        if !frozen && let Some(theme) = requested_theme {
             self.state.update_draft(|settings| settings.theme = theme);
             apply_theme_preference(ui.ctx(), theme);
             ui.ctx().request_repaint();
@@ -2417,7 +2637,7 @@ impl BrowserHarborApp {
                 self.status_message = None;
             }
         }
-        if let Some(language) = requested_language {
+        if !frozen && let Some(language) = requested_language {
             self.state
                 .update_draft(|settings| settings.language = language);
             set_language(language);
@@ -2437,9 +2657,12 @@ impl eframe::App for BrowserHarborApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
         set_language(self.state.draft().language);
         self.maybe_check_app_update();
+        self.maybe_check_signed_app_update();
         self.poll_app_update();
+        self.poll_signed_update_check();
         self.poll_operation();
         self.poll_channel_observation();
+        self.poll_signed_update_job(ui.ctx());
         self.handle_window_close(ui.ctx());
         let window_position = frame.winit_window().and_then(|window| {
             let position = window.outer_position().ok()?;
@@ -2450,7 +2673,10 @@ impl eframe::App for BrowserHarborApp {
             })
         });
         self.track_window_position(ui.ctx(), window_position);
-        if self.operation.is_some() || self.channel_receiver.is_some() {
+        if self.operation.is_some()
+            || self.channel_receiver.is_some()
+            || self.signed_update_needs_polling()
+        {
             ui.ctx()
                 .request_repaint_after(std::time::Duration::from_millis(100));
         }
@@ -2485,7 +2711,9 @@ impl eframe::App for BrowserHarborApp {
                         }
                     });
                 }
-                let forms_enabled = self.operation.is_none();
+                let forms_enabled = self.operation.is_none()
+                    && !self.state.is_write_frozen()
+                    && !self.self_update.blocks_forms();
                 ui.add_enabled_ui(forms_enabled, |ui| {
                     if self.active_tab != DetailTab::Network {
                         self.show_tabs(ui);
@@ -2504,6 +2732,9 @@ impl eframe::App for BrowserHarborApp {
     }
 
     fn on_exit(&mut self) {
+        if self.state.is_write_frozen() {
+            return;
+        }
         self.flush_window_position();
     }
 }
@@ -3453,6 +3684,28 @@ pub(super) fn readonly_field(ui: &mut egui::Ui, label: &str, value: &str) {
         field_label(ui, label, FIELD_LABEL_WIDTH);
         ui.localized_label(RichText::new(value).color(palette(ui).muted));
     });
+}
+
+/// Compact fixed 560 x 420 window options shared by normal and trial startup.
+pub fn app_native_options(position: WindowPosition) -> eframe::NativeOptions {
+    let viewport = eframe::egui::ViewportBuilder::default()
+        .with_title(APP_TITLE)
+        .with_inner_size([560.0, 420.0])
+        .with_min_inner_size([560.0, 420.0])
+        .with_resizable(false)
+        .with_maximize_button(false)
+        .with_icon(app_icon());
+    let viewport = viewport.with_position([position.x as f32, position.y as f32]);
+    eframe::NativeOptions {
+        viewport,
+        renderer: eframe::Renderer::Wgpu,
+        ..Default::default()
+    }
+}
+
+fn app_icon() -> eframe::egui::IconData {
+    eframe::icon_data::from_png_bytes(include_bytes!("../../assets/app-icon.png"))
+        .unwrap_or_default()
 }
 
 #[cfg(test)]

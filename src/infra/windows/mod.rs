@@ -1,3 +1,5 @@
+pub mod app_update;
+pub(crate) mod app_update_storage;
 pub mod file_move;
 pub mod folder_picker;
 pub mod process;

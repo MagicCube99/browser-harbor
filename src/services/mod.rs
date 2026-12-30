@@ -1,5 +1,7 @@
 //! Application services and their stable error boundary.
 
+#[doc(hidden)]
+pub mod app_update;
 pub mod archive;
 pub mod download;
 #[cfg(test)]

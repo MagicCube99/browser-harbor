@@ -1,6 +1,7 @@
 pub mod app;
 pub mod config;
 pub mod domain;
+pub mod graphics;
 pub mod infra;
 pub mod providers;
 pub mod runtime;

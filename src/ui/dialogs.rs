@@ -4,6 +4,10 @@ use super::*;
 use eframe::egui::{Align, CornerRadius, Frame, Layout, Stroke};
 
 pub fn show_dialogs(app: &mut BrowserHarborApp, ctx: &egui::Context) {
+    if app.state.is_write_frozen() {
+        return;
+    }
+    show_signed_update_prompt(app, ctx);
     show_config_rebuild_prompt(app, ctx);
     show_channel_mismatch_prompt(app, ctx);
     show_same_version_prompt(app, ctx);
@@ -11,6 +15,61 @@ pub fn show_dialogs(app: &mut BrowserHarborApp, ctx: &egui::Context) {
     show_browser_upgrade_prompt(app, ctx);
     show_identity_prompt(app, ctx);
     show_health_dialog(app, ctx);
+}
+
+fn show_signed_update_prompt(app: &mut BrowserHarborApp, ctx: &egui::Context) {
+    let Some(candidate) = app.self_update.confirmation_candidate() else {
+        return;
+    };
+    let palette = match ctx.theme() {
+        egui::Theme::Light => LIGHT_PALETTE,
+        egui::Theme::Dark => DARK_PALETTE,
+    };
+    let current = app
+        .self_update
+        .installed_version()
+        .unwrap_or_else(|| format!("v{}", env!("CARGO_PKG_VERSION")));
+    let target = candidate.version().to_string();
+    let mut confirm = false;
+    let mut cancel = false;
+    let response = egui::Modal::new(egui::Id::unique("app_self_update_confirmation"))
+        .frame(
+            Frame::new()
+                .fill(palette.surface)
+                .stroke(Stroke::new(1.0, palette.border))
+                .corner_radius(CornerRadius::same(8))
+                .inner_margin(16),
+        )
+        .show(ctx, |ui| {
+            ui.set_width(390.0);
+            ui.heading(localized("更新 Browser Harbor"));
+            ui.add_space(7.0);
+            ui.localized_label(
+                RichText::new(format!("{current} → {target}"))
+                    .strong()
+                    .color(palette.text),
+            );
+            ui.add_space(8.0);
+            ui.localized_label(
+                RichText::new(
+                    "将下载并校验新版本，保存当前配置后重启 Browser Harbor。更新期间请勿关闭程序；取消或失败不会修改原程序。",
+                )
+                .color(palette.muted),
+            );
+            ui.add_space(12.0);
+            ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
+                confirm = ui.localized_button("确认更新并重启").clicked();
+                cancel = ui.localized_button("取消").clicked();
+            });
+        });
+    if response.should_close() {
+        cancel = true;
+    }
+    if confirm {
+        app.confirm_signed_update();
+    } else if cancel {
+        app.cancel_signed_update_confirmation();
+    }
 }
 
 fn show_config_rebuild_prompt(app: &mut BrowserHarborApp, ctx: &egui::Context) {

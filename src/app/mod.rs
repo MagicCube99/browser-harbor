@@ -1,6 +1,7 @@
 //! Application state and transactional editing.
 
 pub mod operation;
+pub mod presentation_health;
 
 use std::{
     fs,
@@ -15,7 +16,7 @@ use crate::{
         settings::{Settings, TargetConfig},
         target::TargetId,
     },
-    infra::storage,
+    infra::{storage, windows::app_update::TrialCommitVerified},
 };
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -36,6 +37,11 @@ pub struct AppState {
     tool_root: PathBuf,
     last_error: Option<String>,
     pending_chromeplus: Option<(TargetId, PathBuf)>,
+    write_frozen: bool,
+    /// Read-only hold applied while a self-update trial window has not yet verified the
+    /// durable commit record. Unlike the handoff freeze, this hold can only be released by a
+    /// verified commit proof.
+    trial_locked: bool,
 }
 
 impl AppState {
@@ -84,7 +90,55 @@ impl AppState {
             tool_root,
             last_error: None,
             pending_chromeplus: None,
+            write_frozen: false,
+            trial_locked: false,
         }
+    }
+
+    /// Builds state for a self-update trial window. Every configuration and window-position
+    /// write stays refused until [`Self::unlock_for_verified_update`] receives a verified
+    /// commit proof.
+    pub(crate) fn for_update_trial(
+        saved: Settings,
+        store: ConfigStore,
+        tool_root: PathBuf,
+        user_config_path: PathBuf,
+        portable_config_path: PathBuf,
+    ) -> Self {
+        let mut state = Self::with_config_paths(
+            saved,
+            store,
+            tool_root,
+            user_config_path,
+            portable_config_path,
+        );
+        state.trial_locked = true;
+        state
+    }
+
+    /// Releases the trial read-only hold only when the caller supplies the proof type that
+    /// can solely be produced by verifying the helper's commit receipt and durable record.
+    pub(crate) fn unlock_for_verified_update(&mut self, _proof: &TrialCommitVerified) {
+        self.trial_locked = false;
+        self.last_error = None;
+    }
+
+    pub fn is_write_frozen(&self) -> bool {
+        self.write_frozen || self.trial_locked
+    }
+
+    fn frozen_error(&self) -> Option<ConfigError> {
+        self.is_write_frozen().then(|| ConfigError::WriteFrozen {
+            path: self.store.path().to_path_buf(),
+        })
+    }
+
+    fn ensure_writable(&mut self) -> Result<(), ConfigError> {
+        if let Some(error) = self.frozen_error() {
+            self.last_error = Some(error.to_string());
+            return Err(error);
+        }
+        Ok(())
     }
 
     pub fn selected_target(&self) -> TargetId {
@@ -116,6 +170,7 @@ impl AppState {
     }
 
     pub fn rebuild_manager_config(&mut self) -> Result<PathBuf, ConfigError> {
+        self.ensure_writable()?;
         let backup = self.store.backup_and_reset()?;
         self.saved = Settings::default();
         self.draft = self.saved.clone();
@@ -129,6 +184,7 @@ impl AppState {
     }
 
     pub fn switch_config_location(&mut self, portable: bool) -> Result<(), ConfigError> {
+        self.ensure_writable()?;
         if self.pending_chromeplus.is_some() {
             self.save()?;
         }
@@ -203,6 +259,7 @@ impl AppState {
     }
 
     pub fn save(&mut self) -> Result<(), ConfigError> {
+        self.ensure_writable()?;
         let mut next = self.draft.clone();
         normalize_settings_paths(&mut next, &self.tool_root)?;
         if let Some((target, ini)) = self.pending_chromeplus.clone() {
@@ -228,9 +285,23 @@ impl AppState {
         config: TargetConfig,
         ini: PathBuf,
     ) -> Result<(), ConfigError> {
+        self.ensure_writable()?;
         self.draft.targets.insert(target, config);
         self.pending_chromeplus = Some((target, ini));
         self.save()
+    }
+
+    /// Saves any pending configuration and closes this process's configuration
+    /// and Chrome++ writes for the self-update handoff. A failed save leaves the
+    /// state unfrozen so the caller can report failure and keep running.
+    pub fn flush_for_self_update(&mut self) -> Result<(), ConfigError> {
+        self.ensure_writable()?;
+        if self.draft != self.saved || self.pending_chromeplus.is_some() {
+            self.save()?;
+        }
+        self.write_frozen = true;
+        self.last_error = None;
+        Ok(())
     }
 
     pub fn has_pending_chromeplus(&self) -> bool {
@@ -316,6 +387,7 @@ impl AppState {
     }
 
     pub fn save_if_dirty(&mut self) -> Result<bool, ConfigError> {
+        self.ensure_writable()?;
         if self.draft == self.saved && self.pending_chromeplus.is_none() {
             return Ok(false);
         }
@@ -334,6 +406,7 @@ impl AppState {
         target: TargetId,
         receipt: &crate::services::install::InstallReceipt,
     ) -> Result<(), ConfigError> {
+        self.ensure_writable()?;
         let mut next = self.draft.clone();
         let config = next
             .targets
@@ -403,6 +476,9 @@ impl AppState {
         crate::services::health::ChromePlusPathRepair,
         Box<dyn std::error::Error + Send + Sync>,
     > {
+        if let Some(error) = self.frozen_error() {
+            return Err(Box::new(error));
+        }
         let config = self.draft.targets[&target].clone();
         let resolved = self.resolve_operation_paths(config)?;
         Ok(crate::services::health::repair_chromeplus_paths(
@@ -415,6 +491,9 @@ impl AppState {
         target: TargetId,
     ) -> Result<crate::services::health::PortablePathRepair, Box<dyn std::error::Error + Send + Sync>>
     {
+        if let Some(error) = self.frozen_error() {
+            return Err(Box::new(error));
+        }
         let config = self.draft.targets[&target].clone();
         let resolved = self.resolve_operation_paths(config)?;
         Ok(crate::services::health::repair_portable_paths(
@@ -587,18 +666,67 @@ mod tests {
             Some(&first)
         );
     }
-    use std::{fs, path::PathBuf};
+    use std::{
+        fs,
+        path::{Path, PathBuf},
+        time::SystemTime,
+    };
 
     use tempfile::tempdir;
 
     use super::{AppState, PathResolutionError};
     use crate::{
-        config::ConfigStore,
+        config::{ConfigError, ConfigStore},
         domain::{
-            settings::{Settings, TargetConfig},
+            settings::{Settings, TargetConfig, ThemeMode, WindowPosition},
             target::TargetId,
         },
     };
+
+    type TreeEntry = (PathBuf, Option<(Vec<u8>, Option<SystemTime>)>);
+
+    fn tree_snapshot(root: &Path) -> Vec<TreeEntry> {
+        if !root.exists() {
+            return Vec::new();
+        }
+        let mut entries = Vec::new();
+        let mut pending = vec![root.to_path_buf()];
+        while let Some(directory) = pending.pop() {
+            for entry in fs::read_dir(&directory).unwrap() {
+                let path = entry.unwrap().path();
+                let metadata = fs::symlink_metadata(&path).unwrap();
+                if metadata.is_dir() {
+                    entries.push((path.clone(), None));
+                    pending.push(path);
+                } else {
+                    entries.push((
+                        path.clone(),
+                        Some((fs::read(&path).unwrap(), metadata.modified().ok())),
+                    ));
+                }
+            }
+        }
+        entries.sort_by(|left, right| left.0.cmp(&right.0));
+        entries
+    }
+
+    fn chromeplus_fixture(directory: &tempfile::TempDir) -> (PathBuf, PathBuf, PathBuf) {
+        let tool_root = directory.path().join("Tool");
+        let root = tool_root.join("Chrome");
+        fs::create_dir_all(root.join("App")).unwrap();
+        fs::write(root.join("App/chrome.exe"), b"fixture").unwrap();
+        let ini = root.join("App/chrome++.ini");
+        fs::write(&ini, "[general]\ncommand_line=--original\n").unwrap();
+        (root, ini, tool_root)
+    }
+
+    fn settings_with_chrome_root(root: &Path) -> Settings {
+        let mut settings = Settings::default();
+        let config = settings.targets.get_mut(&TargetId::Chrome).unwrap();
+        config.browser_root = Some(root.to_path_buf());
+        config.derive_paths_from_root(TargetId::Chrome);
+        settings
+    }
 
     fn state_in(directory: &tempfile::TempDir) -> AppState {
         AppState::new(
@@ -891,5 +1019,435 @@ mod tests {
             std::env::temp_dir().join("browser-harbor").join("cache")
         );
         assert!(!state.cache_dir().starts_with(directory.path()));
+    }
+
+    #[test]
+    fn flush_for_self_update_persists_dirty_draft_then_freezes_writes() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("BrowserHarbor.json");
+        let mut state = AppState::new(Settings::default(), ConfigStore::new(path.clone()));
+        state.update_draft(|settings| {
+            settings.theme = ThemeMode::Dark;
+            settings.window_position = Some(WindowPosition { x: 120, y: 80 });
+        });
+        assert!(!state.is_write_frozen());
+
+        state.flush_for_self_update().unwrap();
+
+        assert!(state.is_write_frozen());
+        assert_eq!(state.draft(), state.saved());
+        assert_eq!(state.last_error(), None);
+        let persisted = ConfigStore::new(path.clone()).load().unwrap();
+        assert_eq!(persisted.theme, ThemeMode::Dark);
+        assert_eq!(
+            persisted.window_position,
+            Some(WindowPosition { x: 120, y: 80 })
+        );
+        assert_eq!(&persisted, state.saved());
+        assert!(!directory.path().join("BrowserHarbor.json.tmp").exists());
+        let error = state.save().unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path: frozen } if frozen == path));
+    }
+
+    #[test]
+    fn frozen_state_refuses_every_write_api_without_touching_disk() {
+        let directory = tempdir().unwrap();
+        let (root, ini, tool_root) = chromeplus_fixture(&directory);
+        let settings = settings_with_chrome_root(&root);
+        let user_path = directory
+            .path()
+            .join("Local/browser-harbor/BrowserHarbor.json");
+        let portable_path = tool_root.join("BrowserHarbor.json");
+        let mut state = AppState::with_config_paths(
+            settings,
+            ConfigStore::new(user_path.clone()),
+            tool_root,
+            user_path.clone(),
+            portable_path.clone(),
+        );
+        state.save().unwrap();
+        state.flush_for_self_update().unwrap();
+        assert!(state.is_write_frozen());
+
+        let saved_before = state.saved().clone();
+        let draft_before = state.draft().clone();
+        let ini_before = fs::read(&ini).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(25));
+        let before = tree_snapshot(directory.path());
+
+        let mut changed = draft_before.targets[&TargetId::Chrome].clone();
+        changed.chrome_plus.command_line = "--must-not-write".into();
+        let receipt = crate::services::install::InstallReceipt {
+            version: "9.9.9".to_owned(),
+            catsxp_build: None,
+            installed_channel: None,
+            browser_directory: PathBuf::from(r"D:\blocked\App"),
+            data_directory: PathBuf::from(r"D:\blocked\Data"),
+            profile_directory: PathBuf::from(r"D:\blocked\Profile"),
+            cache_directory: None,
+            chrome_plus_version: Some("1.18.2".to_owned()),
+            previous_chrome_plus_version: None,
+        };
+
+        let error = state.save().unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path } if path == user_path));
+        let error = state.save_if_dirty().unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path } if path == user_path));
+        let error = state
+            .update_chromeplus_config(TargetId::Chrome, changed, ini.clone())
+            .unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path } if path == user_path));
+        let error = state
+            .record_install_success(TargetId::Chrome, &receipt)
+            .unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path } if path == user_path));
+        let error = state.rebuild_manager_config().unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path } if path == user_path));
+        let error = state.switch_config_location(true).unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path } if path == user_path));
+        let error = state.switch_config_location(false).unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path } if path == user_path));
+        let error = state.flush_for_self_update().unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path } if path == user_path));
+        let error = state.repair_chromeplus_paths(TargetId::Chrome).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<ConfigError>(),
+            Some(ConfigError::WriteFrozen { path }) if path == &user_path
+        ));
+        let error = state.repair_portable_paths(TargetId::Firefox).unwrap_err();
+        assert!(matches!(
+            error.downcast_ref::<ConfigError>(),
+            Some(ConfigError::WriteFrozen { path }) if path == &user_path
+        ));
+
+        assert_eq!(state.saved(), &saved_before);
+        assert_eq!(state.draft(), &draft_before);
+        assert!(!state.has_pending_chromeplus());
+        assert_eq!(state.config_path(), user_path);
+        assert!(!state.is_portable_config());
+        assert!(!portable_path.exists());
+        assert!(state.last_error().is_some());
+        assert_eq!(fs::read(&ini).unwrap(), ini_before);
+        assert_eq!(tree_snapshot(directory.path()), before);
+    }
+
+    #[test]
+    fn failed_flush_from_invalid_draft_keeps_writes_unfrozen() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("BrowserHarbor.json");
+        let mut state = AppState::new(Settings::default(), ConfigStore::new(path.clone()));
+        let invalid = PathBuf::from(r"..\outside");
+        state.update_draft(|settings| {
+            settings.theme = ThemeMode::Dark;
+            let config = settings.targets.get_mut(&TargetId::Firefox).unwrap();
+            config.browser_root = Some(invalid.clone());
+            config.browser_directory = None;
+            config.data_directory = None;
+            config.profile_directory = None;
+            config.cache_directory = None;
+        });
+
+        let error = state.flush_for_self_update().unwrap_err();
+
+        assert!(matches!(error, ConfigError::InvalidPath { path } if path == invalid));
+        assert!(!state.is_write_frozen());
+        assert!(!path.exists());
+        assert_eq!(state.saved(), &Settings::default());
+
+        state.update_draft(|settings| {
+            let root = directory.path().join("Firefox");
+            let config = settings.targets.get_mut(&TargetId::Firefox).unwrap();
+            config.browser_root = Some(root);
+            config.derive_paths_from_root(TargetId::Firefox);
+        });
+        state.flush_for_self_update().unwrap();
+
+        assert!(state.is_write_frozen());
+        assert_eq!(
+            ConfigStore::new(path).load().unwrap().theme,
+            ThemeMode::Dark
+        );
+    }
+
+    #[test]
+    fn failed_flush_from_blocked_write_keeps_writes_unfrozen() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("BrowserHarbor.json");
+        let store = ConfigStore::new(path.clone());
+        store.save(&Settings::default()).unwrap();
+        let blocked = directory.path().join("BrowserHarbor.json.tmp");
+        fs::create_dir(&blocked).unwrap();
+        let mut state = AppState::new(store.load().unwrap(), ConfigStore::new(path.clone()));
+        state.update_draft(|settings| settings.theme = ThemeMode::Dark);
+
+        let error = state.flush_for_self_update().unwrap_err();
+
+        assert!(matches!(error, ConfigError::Write { .. }));
+        assert!(!state.is_write_frozen());
+        assert_eq!(state.saved().theme, ThemeMode::System);
+        assert_eq!(state.draft().theme, ThemeMode::Dark);
+        assert!(state.last_error().is_some());
+
+        fs::remove_dir(&blocked).unwrap();
+        assert!(state.save_if_dirty().unwrap());
+        assert_eq!(state.saved().theme, ThemeMode::Dark);
+        assert!(!state.is_write_frozen());
+
+        state.flush_for_self_update().unwrap();
+        assert!(state.is_write_frozen());
+        assert_eq!(
+            ConfigStore::new(path).load().unwrap().theme,
+            ThemeMode::Dark
+        );
+    }
+
+    #[test]
+    fn failed_pending_chromeplus_flush_remains_unfrozen_without_updating_files() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let directory = tempdir().unwrap();
+        let (root, ini, tool_root) = chromeplus_fixture(&directory);
+        let path = directory.path().join("BrowserHarbor.json");
+        let mut state = AppState::with_tool_root(
+            settings_with_chrome_root(&root),
+            ConfigStore::new(path.clone()),
+            tool_root,
+        );
+        state.save().unwrap();
+        let saved_before = state.saved().clone();
+        let json_before = fs::read(&path).unwrap();
+        let ini_before = fs::read(&ini).unwrap();
+
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&ini)
+            .unwrap();
+        let mut changed = state.draft().targets[&TargetId::Chrome].clone();
+        changed.chrome_plus.command_line = "--pending".into();
+        assert!(
+            state
+                .update_chromeplus_config(TargetId::Chrome, changed, ini.clone())
+                .is_err()
+        );
+        assert!(state.has_pending_chromeplus());
+
+        let error = state.flush_for_self_update().unwrap_err();
+
+        assert!(matches!(error, ConfigError::ChromePlusSync(_)));
+        assert!(!state.is_write_frozen());
+        assert!(state.has_pending_chromeplus());
+        assert_eq!(state.saved(), &saved_before);
+        assert_eq!(fs::read(&path).unwrap(), json_before);
+        assert_eq!(fs::read(&ini).unwrap(), ini_before);
+
+        drop(lock);
+        state.flush_for_self_update().unwrap();
+
+        assert!(state.is_write_frozen());
+        assert!(!state.has_pending_chromeplus());
+        assert!(fs::read_to_string(&ini).unwrap().contains("--pending"));
+        let persisted = ConfigStore::new(path).load().unwrap();
+        assert_eq!(
+            persisted.targets[&TargetId::Chrome]
+                .chrome_plus
+                .command_line,
+            "--pending"
+        );
+    }
+
+    #[test]
+    fn flush_applies_pending_chromeplus_transaction_to_ini_and_json_before_freezing() {
+        use std::os::windows::fs::OpenOptionsExt;
+
+        let directory = tempdir().unwrap();
+        let (root, ini, tool_root) = chromeplus_fixture(&directory);
+        let path = directory.path().join("BrowserHarbor.json");
+        let mut state = AppState::with_tool_root(
+            settings_with_chrome_root(&root),
+            ConfigStore::new(path.clone()),
+            tool_root,
+        );
+        state.save().unwrap();
+
+        let lock = fs::OpenOptions::new()
+            .read(true)
+            .share_mode(1)
+            .open(&ini)
+            .unwrap();
+        let mut changed = state.draft().targets[&TargetId::Chrome].clone();
+        changed.chrome_plus.command_line = "--pending".into();
+        assert!(
+            state
+                .update_chromeplus_config(TargetId::Chrome, changed.clone(), ini.clone())
+                .is_err()
+        );
+        assert!(state.has_pending_chromeplus());
+        assert!(!state.is_write_frozen());
+        assert!(!fs::read_to_string(&ini).unwrap().contains("--pending"));
+        assert!(!fs::read_to_string(&path).unwrap().contains("--pending"));
+        drop(lock);
+
+        let backups = root.join("backups");
+        let backups_before = tree_snapshot(&backups);
+        state.flush_for_self_update().unwrap();
+
+        assert!(state.is_write_frozen());
+        assert!(!state.has_pending_chromeplus());
+        assert_eq!(state.draft(), state.saved());
+        assert_eq!(state.saved().targets[&TargetId::Chrome], changed);
+        let ini_text = fs::read_to_string(&ini).unwrap();
+        assert!(ini_text.contains("--pending"));
+        assert!(!ini_text.contains("--original"));
+        let persisted = ConfigStore::new(path.clone()).load().unwrap();
+        assert_eq!(
+            persisted.targets[&TargetId::Chrome]
+                .chrome_plus
+                .command_line,
+            "--pending"
+        );
+        assert_eq!(tree_snapshot(&backups), backups_before);
+        assert!(!root.join("App/chrome++.ini.pbm.tmp").exists());
+        assert!(!directory.path().join("BrowserHarbor.json.tmp").exists());
+
+        let ini_after = fs::read(&ini).unwrap();
+        let json_after = fs::read(&path).unwrap();
+        let error = state
+            .update_chromeplus_config(TargetId::Chrome, changed, ini.clone())
+            .unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { .. }));
+        assert_eq!(fs::read(&ini).unwrap(), ini_after);
+        assert_eq!(fs::read(&path).unwrap(), json_after);
+    }
+
+    #[test]
+    fn clean_flush_freezes_without_creating_config_and_second_flush_is_refused() {
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("BrowserHarbor.json");
+        let mut state = AppState::new(Settings::default(), ConfigStore::new(path.clone()));
+
+        state.flush_for_self_update().unwrap();
+
+        assert!(state.is_write_frozen());
+        assert!(!path.exists());
+        let error = state.flush_for_self_update().unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { path: frozen } if frozen == path));
+        assert!(matches!(state.save(), Err(ConfigError::WriteFrozen { .. })));
+        assert!(matches!(
+            state.save_if_dirty(),
+            Err(ConfigError::WriteFrozen { .. })
+        ));
+        assert!(!path.exists());
+
+        state.update_draft(|settings| settings.theme = ThemeMode::Dark);
+        let error = state.flush_for_self_update().unwrap_err();
+        assert!(matches!(error, ConfigError::WriteFrozen { .. }));
+        assert!(matches!(
+            state.save_if_dirty(),
+            Err(ConfigError::WriteFrozen { .. })
+        ));
+        assert!(!path.exists());
+        assert_eq!(state.saved().theme, ThemeMode::System);
+        assert_eq!(state.draft().theme, ThemeMode::Dark);
+    }
+
+    #[test]
+    fn trial_state_refuses_writes_until_verified_commit_proof_then_unlocks() {
+        use crate::{domain::settings::ThemeMode, infra::windows::app_update::TrialCommitVerified};
+
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("BrowserHarbor.json");
+        let mut state = AppState::for_update_trial(
+            Settings::default(),
+            ConfigStore::new(path.clone()),
+            directory.path().to_path_buf(),
+            path.clone(),
+            directory.path().join("portable/BrowserHarbor.json"),
+        );
+
+        assert!(state.is_write_frozen());
+        assert!(matches!(
+            state.save_if_dirty(),
+            Err(ConfigError::WriteFrozen { .. })
+        ));
+        state.update_draft(|settings| settings.theme = ThemeMode::Dark);
+        assert!(matches!(state.save(), Err(ConfigError::WriteFrozen { .. })));
+        assert!(matches!(
+            state.flush_for_self_update(),
+            Err(ConfigError::WriteFrozen { .. })
+        ));
+        let chrome_config = state.draft().targets[&TargetId::Chrome].clone();
+        assert!(matches!(
+            state.update_chromeplus_config(TargetId::Chrome, chrome_config, path.clone()),
+            Err(ConfigError::WriteFrozen { .. })
+        ));
+        assert!(state.repair_chromeplus_paths(TargetId::Chrome).is_err());
+        assert!(!path.exists());
+        assert_eq!(state.saved().theme, ThemeMode::System);
+
+        let proof = TrialCommitVerified::fixture_for_app_state();
+        state.unlock_for_verified_update(&proof);
+        assert!(!state.is_write_frozen());
+        assert!(state.save_if_dirty().unwrap());
+        assert_eq!(
+            ConfigStore::new(path).load().unwrap().theme,
+            ThemeMode::Dark
+        );
+    }
+
+    #[test]
+    fn verified_proof_cannot_release_a_handoff_write_freeze() {
+        use crate::infra::windows::app_update::TrialCommitVerified;
+
+        let directory = tempdir().unwrap();
+        let path = directory.path().join("BrowserHarbor.json");
+        let mut state = AppState::new(Settings::default(), ConfigStore::new(path));
+        state.flush_for_self_update().unwrap();
+        let proof = TrialCommitVerified::fixture_for_app_state();
+        state.unlock_for_verified_update(&proof);
+        assert!(state.is_write_frozen());
+    }
+
+    #[test]
+    fn trial_state_reads_legacy_user_config_without_migrating_or_writing() {
+        use crate::{domain::target::TargetId, infra::storage};
+
+        let executable_dir = tempdir().unwrap();
+        let appdata = tempdir().unwrap();
+        let executable = executable_dir.path().join("application.exe");
+        let storage = storage::resolve(&executable, Some(appdata.path().as_os_str()));
+        let user_dir = storage.user_config_path.parent().unwrap();
+        fs::create_dir_all(user_dir).unwrap();
+        let legacy_path = user_dir.join(storage::LEGACY_CONFIG_FILE_NAME);
+        let legacy_bytes = serde_json::to_vec(&Settings {
+            selected_browser: TargetId::Brave,
+            ..Settings::default()
+        })
+        .unwrap();
+        fs::write(&legacy_path, &legacy_bytes).unwrap();
+        let before: Vec<_> = fs::read_dir(user_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+
+        let settings = crate::config::load_for_update_trial(&storage).unwrap();
+        assert_eq!(settings.selected_browser, TargetId::Brave);
+        let mut state = AppState::for_update_trial(
+            settings,
+            ConfigStore::new(storage.config_path.clone()),
+            executable_dir.path().to_path_buf(),
+            storage.user_config_path.clone(),
+            storage.portable_config_path.clone(),
+        );
+        assert!(state.is_write_frozen());
+        assert!(matches!(state.save(), Err(ConfigError::WriteFrozen { .. })));
+        assert!(!storage.config_path.exists());
+        assert_eq!(fs::read(&legacy_path).unwrap(), legacy_bytes);
+        let after: Vec<_> = fs::read_dir(user_dir)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name())
+            .collect();
+        assert_eq!(after, before);
+        assert!(!storage.portable_config_path.exists());
     }
 }

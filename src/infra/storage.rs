@@ -1,8 +1,10 @@
 //! Per-user application storage and legacy-file migration.
 
+#[cfg(windows)]
+use std::os::windows::fs::OpenOptionsExt;
 use std::{
     fs::{self, OpenOptions},
-    io::Write,
+    io::{self, Read, Write},
     path::{Path, PathBuf},
 };
 
@@ -10,6 +12,123 @@ use thiserror::Error;
 
 pub const CONFIG_FILE_NAME: &str = "BrowserHarbor.json";
 pub const LEGACY_CONFIG_FILE_NAME: &str = "manager.json";
+
+impl AppStorage {
+    /// Ordered read-only sources for an update trial. No source is migrated or created.
+    pub(crate) fn trial_config_sources(&self) -> Vec<PathBuf> {
+        let adjacent_legacy = self
+            .portable_config_path
+            .parent()
+            .map(|directory| directory.join(LEGACY_CONFIG_FILE_NAME));
+        let user_legacy = self
+            .user_config_path
+            .parent()
+            .map(|directory| directory.join(LEGACY_CONFIG_FILE_NAME));
+        [
+            Some(self.portable_config_path.clone()),
+            adjacent_legacy,
+            Some(self.user_config_path.clone()),
+            user_legacy,
+        ]
+        .into_iter()
+        .flatten()
+        .chain(
+            self.legacy_dirs
+                .iter()
+                .map(|directory| directory.join(LEGACY_CONFIG_FILE_NAME)),
+        )
+        .collect()
+    }
+}
+
+/// Returns `None` only for a positively absent name. Ambiguous names, links, and read
+/// failures are errors; the final path component is opened without following reparse points.
+pub(crate) fn read_trial_config(path: &Path) -> io::Result<Option<Vec<u8>>> {
+    check_existing_ancestors(path)?;
+    match fs::symlink_metadata(path) {
+        Ok(metadata) if !metadata.file_type().is_file() => {
+            return Err(not_regular_file(path));
+        }
+        Ok(_) => {}
+        Err(source) if source.kind() == io::ErrorKind::NotFound => return Ok(None),
+        Err(source) => return Err(source),
+    }
+    let mut options = OpenOptions::new();
+    options.read(true);
+    #[cfg(windows)]
+    options.custom_flags(windows_sys::Win32::Storage::FileSystem::FILE_FLAG_OPEN_REPARSE_POINT);
+    // Once this name has been observed, even NotFound on open is an error, not fallback.
+    let mut file = options.open(path)?;
+    let metadata = file.metadata()?;
+    if !metadata.is_file() || reparse(&metadata) {
+        return Err(not_regular_file(path));
+    }
+    let mut bytes = Vec::new();
+    file.read_to_end(&mut bytes)?;
+    Ok(Some(bytes))
+}
+
+fn check_existing_ancestors(path: &Path) -> io::Result<()> {
+    let parent = path.parent().ok_or_else(|| ambiguous_parent(path))?;
+    // Walk top-down so a missing name is only accepted below a validated directory.
+    // Do not traverse a junction even if its target currently exists.
+    let ancestors: Vec<_> = parent.ancestors().collect();
+    for directory in ancestors.into_iter().rev() {
+        let directory = if directory.as_os_str().is_empty() {
+            Path::new(".")
+        } else {
+            directory
+        };
+        match fs::symlink_metadata(directory) {
+            Ok(metadata) if metadata.is_dir() && !reparse(&metadata) => {}
+            Ok(_) => return Err(ambiguous_parent(path)),
+            Err(source)
+                if source.kind() == io::ErrorKind::NotFound
+                    && directory != Path::new(".")
+                    && directory.parent().is_some() =>
+            {
+                return Ok(());
+            }
+            Err(source) => return Err(source),
+        }
+    }
+    Ok(())
+}
+
+fn reparse(metadata: &fs::Metadata) -> bool {
+    if metadata.file_type().is_symlink() {
+        return true;
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        metadata.file_attributes()
+            & windows_sys::Win32::Storage::FileSystem::FILE_ATTRIBUTE_REPARSE_POINT
+            != 0
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = metadata;
+        false
+    }
+}
+
+fn ambiguous_parent(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!(
+            "configuration path {} has an ambiguous or inaccessible parent",
+            path.display()
+        ),
+    )
+}
+
+fn not_regular_file(path: &Path) -> io::Error {
+    io::Error::new(
+        io::ErrorKind::InvalidData,
+        format!("{} is not a regular configuration file", path.display()),
+    )
+}
 
 pub fn config_path(directory: &Path) -> PathBuf {
     directory.join(CONFIG_FILE_NAME)
