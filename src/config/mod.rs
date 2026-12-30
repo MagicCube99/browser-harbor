@@ -35,8 +35,12 @@ impl ConfigStore {
             }
         };
 
+        self.decode(&bytes)
+    }
+
+    fn decode(&self, bytes: &[u8]) -> Result<Settings, ConfigError> {
         let mut value: serde_json::Value =
-            serde_json::from_slice(&bytes).map_err(|source| ConfigError::InvalidJson {
+            serde_json::from_slice(bytes).map_err(|source| ConfigError::InvalidJson {
                 path: self.path.clone(),
                 source,
             })?;
@@ -432,6 +436,8 @@ pub enum ConfigError {
         #[source]
         source: io::Error,
     },
+    #[error("configuration writes are disabled after the self-update handoff freeze: {path}")]
+    WriteFrozen { path: PathBuf },
 }
 
 impl ConfigError {
@@ -444,6 +450,26 @@ impl ConfigError {
             _ => false,
         }
     }
+}
+
+#[cfg(test)]
+mod trial_tests;
+
+pub fn load_for_update_trial(
+    storage: &crate::infra::storage::AppStorage,
+) -> Result<Settings, ConfigError> {
+    for path in storage.trial_config_sources() {
+        let bytes = crate::infra::storage::read_trial_config(&path).map_err(|source| {
+            ConfigError::Read {
+                path: path.clone(),
+                source,
+            }
+        })?;
+        if let Some(bytes) = bytes {
+            return ConfigStore::new(path).decode(&bytes);
+        }
+    }
+    Ok(Settings::default())
 }
 
 #[cfg(test)]

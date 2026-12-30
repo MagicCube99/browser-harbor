@@ -3156,6 +3156,401 @@ fn catsxp_identity_observation_keeps_metadata_checks_cancelable() {
 }
 
 #[test]
+fn self_update_flush_persists_dirty_settings_and_window_position_then_freezes() {
+    use crate::domain::settings::WindowPosition;
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("BrowserHarbor.json");
+    let state = AppState::new(Settings::default(), ConfigStore::new(path.clone()));
+    let mut app = BrowserHarborApp::new(state);
+    app.state
+        .update_draft(|settings| settings.theme = ThemeMode::Dark);
+    let position = WindowPosition { x: 321, y: 123 };
+    app.observed_window_position = Some(position);
+    app.pending_window_position = Some(position);
+    app.window_position_changed_at = Some(std::time::Instant::now());
+
+    app.flush_for_self_update().unwrap();
+
+    assert!(app.state.is_write_frozen());
+    assert_eq!(app.pending_window_position, None);
+    assert_eq!(app.window_position_changed_at, None);
+    assert_eq!(app.observed_window_position, Some(position));
+    assert_eq!(app.state.draft(), app.state.saved());
+    assert_eq!(app.state.last_error(), None);
+    let persisted = ConfigStore::new(path).load().unwrap();
+    assert_eq!(persisted.theme, ThemeMode::Dark);
+    assert_eq!(persisted.window_position, Some(position));
+    assert_eq!(&persisted, app.state.saved());
+}
+
+#[test]
+fn frozen_ui_paths_cannot_change_config_window_position_or_save_error() {
+    use crate::domain::settings::WindowPosition;
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("BrowserHarbor.json");
+    let state = AppState::new(Settings::default(), ConfigStore::new(path.clone()));
+    let mut app = BrowserHarborApp::new(state);
+    let position = WindowPosition { x: 50, y: 60 };
+    app.observed_window_position = Some(position);
+    app.flush_for_self_update().unwrap();
+    assert!(app.state.is_write_frozen());
+
+    let persisted_bytes = fs::read(&path).unwrap();
+    let persisted = ConfigStore::new(path.clone()).load().unwrap();
+    let saved_after_flush = app.state.saved().clone();
+    let mut entries_before: Vec<_> = fs::read_dir(directory.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    entries_before.sort();
+
+    app.state
+        .update_draft(|settings| settings.theme = ThemeMode::Dark);
+    assert!(!app.auto_save());
+    let context = eframe::egui::Context::default();
+    app.track_window_position(&context, Some(WindowPosition { x: 900, y: 700 }));
+    assert_eq!(app.observed_window_position, Some(position));
+    assert_eq!(app.pending_window_position, None);
+    assert_eq!(app.window_position_changed_at, None);
+
+    app.observed_window_position = Some(WindowPosition { x: 901, y: 701 });
+    app.flush_window_position();
+    eframe::App::on_exit(&mut app);
+
+    let mut changed_config = app.state.draft().targets[&TargetId::Firefox].clone();
+    changed_config.browser_root = Some(PathBuf::from(r"D:\must-not-write"));
+    assert!(!app.update_target_config(TargetId::Firefox, changed_config));
+
+    assert_eq!(app.state.draft().window_position, Some(position));
+    assert_eq!(app.state.saved(), &saved_after_flush);
+    assert_eq!(app.state.last_error(), None);
+    assert_eq!(app.status_message, None);
+    assert_eq!(fs::read(&path).unwrap(), persisted_bytes);
+    assert_eq!(ConfigStore::new(path.clone()).load().unwrap(), persisted);
+    let mut entries_after: Vec<_> = fs::read_dir(directory.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().file_name())
+        .collect();
+    entries_after.sort();
+    assert_eq!(entries_after, entries_before);
+
+    let error = app.flush_for_self_update().unwrap_err();
+    assert!(matches!(
+        error,
+        super::SelfUpdateFlushError::Config(crate::config::ConfigError::WriteFrozen { .. })
+    ));
+    assert_eq!(app.state.last_error(), None);
+    assert_eq!(fs::read(&path).unwrap(), persisted_bytes);
+}
+
+#[test]
+fn self_update_flush_failure_from_blocked_temp_keeps_ui_usable_and_unfrozen() {
+    use crate::domain::settings::WindowPosition;
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("BrowserHarbor.json");
+    let store = ConfigStore::new(path.clone());
+    store.save(&Settings::default()).unwrap();
+    let blocked = directory.path().join("BrowserHarbor.json.tmp");
+    fs::create_dir(&blocked).unwrap();
+    let state = AppState::new(store.load().unwrap(), ConfigStore::new(path.clone()));
+    let mut app = BrowserHarborApp::new(state);
+    app.state
+        .update_draft(|settings| settings.theme = ThemeMode::Dark);
+    let position = WindowPosition { x: 10, y: 20 };
+    app.observed_window_position = Some(position);
+
+    let error = app.flush_for_self_update().unwrap_err();
+    assert!(matches!(
+        error,
+        super::SelfUpdateFlushError::Config(crate::config::ConfigError::Write { .. })
+    ));
+    assert!(!app.state.is_write_frozen());
+    assert_eq!(
+        ConfigStore::new(path.clone()).load().unwrap().theme,
+        ThemeMode::System
+    );
+    assert!(app.state.last_error().is_some());
+
+    fs::remove_dir(&blocked).unwrap();
+    assert!(app.auto_save());
+    let persisted = ConfigStore::new(path).load().unwrap();
+    assert_eq!(persisted.theme, ThemeMode::Dark);
+    assert_eq!(persisted.window_position, Some(position));
+    assert!(!app.state.is_write_frozen());
+
+    app.flush_for_self_update().unwrap();
+    assert!(app.state.is_write_frozen());
+}
+
+#[test]
+fn self_update_flush_failure_from_invalid_draft_keeps_ui_usable_and_unfrozen() {
+    use crate::domain::settings::WindowPosition;
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("BrowserHarbor.json");
+    let state = AppState::new(Settings::default(), ConfigStore::new(path.clone()));
+    let mut app = BrowserHarborApp::new(state);
+    let invalid = PathBuf::from(r"..\outside");
+    app.state.update_draft(|settings| {
+        settings.theme = ThemeMode::Dark;
+        let config = settings.targets.get_mut(&TargetId::Firefox).unwrap();
+        config.browser_root = Some(invalid.clone());
+        config.browser_directory = None;
+        config.data_directory = None;
+        config.profile_directory = None;
+        config.cache_directory = None;
+    });
+    let position = WindowPosition { x: 33, y: 44 };
+    app.observed_window_position = Some(position);
+
+    let error = app.flush_for_self_update().unwrap_err();
+    assert!(matches!(
+        error,
+        super::SelfUpdateFlushError::Config(crate::config::ConfigError::InvalidPath { path })
+            if path == invalid
+    ));
+    assert!(!app.state.is_write_frozen());
+    assert!(!path.exists());
+
+    app.state.update_draft(|settings| {
+        let root = directory.path().join("Firefox");
+        let config = settings.targets.get_mut(&TargetId::Firefox).unwrap();
+        config.browser_root = Some(root);
+        config.derive_paths_from_root(TargetId::Firefox);
+    });
+    assert!(app.auto_save());
+    let persisted = ConfigStore::new(path).load().unwrap();
+    assert_eq!(persisted.theme, ThemeMode::Dark);
+    assert_eq!(persisted.window_position, Some(position));
+    assert!(!app.state.is_write_frozen());
+}
+
+#[test]
+fn self_update_flush_rejects_active_operation_channel_observation_and_rebuilding() {
+    use crate::domain::release::InstalledChannelIdentity;
+    use crate::domain::settings::WindowPosition;
+
+    let directory = tempdir().unwrap();
+    let config_path = directory.path().join("BrowserHarbor.json");
+    let position = WindowPosition { x: 9, y: 10 };
+
+    let (_sender, receiver) = std::sync::mpsc::channel();
+    let mut app = app_with_operation_receiver(&directory, receiver);
+    app.state
+        .update_draft(|settings| settings.theme = ThemeMode::Dark);
+    app.observed_window_position = Some(position);
+    let error = app.flush_for_self_update().unwrap_err();
+    assert!(matches!(
+        error,
+        super::SelfUpdateFlushError::ActiveOperation
+    ));
+    assert!(!app.state.is_write_frozen());
+    assert!(!config_path.exists());
+    assert_eq!(app.state.draft().window_position, None);
+    assert_eq!(app.observed_window_position, Some(position));
+
+    let state = AppState::new(Settings::default(), ConfigStore::new(config_path.clone()));
+    let mut app = BrowserHarborApp::new(state);
+    app.state
+        .update_draft(|settings| settings.theme = ThemeMode::Dark);
+    app.observed_window_position = Some(position);
+    let (_sender, receiver) = std::sync::mpsc::channel();
+    app.channel_receiver = Some((
+        TargetId::Firefox,
+        directory.path().join("Firefox/App"),
+        InstalledChannelIdentity {
+            target: TargetId::Firefox,
+            version: "159.0".to_owned(),
+            channel: ReleaseChannel::Stable,
+            executable_sha256: "00".repeat(32),
+            core_sha256: "11".repeat(32),
+        },
+        receiver,
+    ));
+    let error = app.flush_for_self_update().unwrap_err();
+    assert!(matches!(
+        error,
+        super::SelfUpdateFlushError::ChannelObservation
+    ));
+    assert!(!app.state.is_write_frozen());
+    assert!(!config_path.exists());
+    assert_eq!(app.state.draft().window_position, None);
+
+    let state = AppState::new(Settings::default(), ConfigStore::new(config_path.clone()));
+    let mut app = BrowserHarborApp::new(state);
+    app.state
+        .update_draft(|settings| settings.theme = ThemeMode::Dark);
+    app.observed_window_position = Some(position);
+    app.rebuilding_config = true;
+    let error = app.flush_for_self_update().unwrap_err();
+    assert!(matches!(
+        error,
+        super::SelfUpdateFlushError::RebuildingConfig
+    ));
+    assert!(!app.state.is_write_frozen());
+    assert!(!config_path.exists());
+    assert_eq!(app.state.draft().window_position, None);
+}
+
+#[test]
+fn self_update_flush_rejects_startup_error_and_pending_configuration_repair() {
+    use crate::domain::settings::WindowPosition;
+
+    let directory = tempdir().unwrap();
+    let config_path = directory.path().join("BrowserHarbor.json");
+    let position = WindowPosition { x: 11, y: 12 };
+
+    let state = AppState::new(Settings::default(), ConfigStore::new(config_path.clone()));
+    let mut app = BrowserHarborApp::with_startup_error(state, "broken config");
+    app.state
+        .update_draft(|settings| settings.theme = ThemeMode::Dark);
+    app.observed_window_position = Some(position);
+    let error = app.flush_for_self_update().unwrap_err();
+    assert!(matches!(error, super::SelfUpdateFlushError::StartupError));
+    assert!(!app.state.is_write_frozen());
+    assert!(!config_path.exists());
+    assert_eq!(app.state.draft().window_position, None);
+
+    let state = AppState::new(Settings::default(), ConfigStore::new(config_path.clone()));
+    let mut app = BrowserHarborApp::new(state);
+    app.state
+        .update_draft(|settings| settings.theme = ThemeMode::Dark);
+    app.observed_window_position = Some(position);
+    app.health_dialog = Some(super::HealthDialog {
+        target: TargetId::Firefox,
+        report: crate::services::health::HealthReport {
+            state: crate::services::health::HealthState::Healthy,
+            items: Vec::new(),
+        },
+        pending_relocation: None,
+        relocation_warning: None,
+        confirming_repair: true,
+    });
+    let error = app.flush_for_self_update().unwrap_err();
+    assert!(matches!(
+        error,
+        super::SelfUpdateFlushError::PendingConfigurationRepair
+    ));
+    assert!(!app.state.is_write_frozen());
+    assert!(!config_path.exists());
+    assert_eq!(app.state.draft().window_position, None);
+
+    let state = AppState::new(Settings::default(), ConfigStore::new(config_path.clone()));
+    let mut app = BrowserHarborApp::new(state);
+    app.state
+        .update_draft(|settings| settings.theme = ThemeMode::Dark);
+    app.observed_window_position = Some(position);
+    app.health_dialog = Some(super::HealthDialog {
+        target: TargetId::Firefox,
+        report: crate::services::health::HealthReport {
+            state: crate::services::health::HealthState::Healthy,
+            items: Vec::new(),
+        },
+        pending_relocation: Some(crate::domain::settings::TargetConfig::for_target(
+            TargetId::Firefox,
+        )),
+        relocation_warning: None,
+        confirming_repair: false,
+    });
+    let error = app.flush_for_self_update().unwrap_err();
+    assert!(matches!(
+        error,
+        super::SelfUpdateFlushError::PendingConfigurationRepair
+    ));
+    assert!(!app.state.is_write_frozen());
+    assert!(!config_path.exists());
+    assert_eq!(app.state.draft().window_position, None);
+}
+
+#[test]
+fn frozen_ui_disables_forms_and_persisting_controls_and_shows_pending_message() {
+    use crate::domain::settings::WindowPosition;
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("BrowserHarbor.json");
+    let state = AppState::new(Settings::default(), ConfigStore::new(path.clone()));
+    let mut harness = harness_for(BrowserHarborApp::new(state));
+    harness
+        .state_mut()
+        .state
+        .update_draft(|settings| settings.window_position = Some(WindowPosition { x: 4, y: 5 }));
+    harness.state_mut().flush_for_self_update().unwrap();
+    assert!(harness.state().state().is_write_frozen());
+    let persisted_bytes = fs::read(&path).unwrap();
+
+    harness.run();
+
+    harness.get_by_label("自动保存已暂停");
+    harness.get_by_label_contains("写入已暂停");
+    for (role, label) in [
+        (Role::TextInput, "浏览器根目录"),
+        (Role::Button, "检查更新"),
+        (Role::Button, "下载并安装"),
+        (Role::Button, "界面语言: 中文"),
+        (Role::Button, "外观：跟随系统"),
+    ] {
+        assert!(
+            harness
+                .get_by_role_and_label(role, label)
+                .accesskit_node()
+                .is_disabled(),
+            "{label} must be disabled when configuration writes are frozen"
+        );
+    }
+
+    harness
+        .get_by_role_and_label(Role::TextInput, "浏览器根目录")
+        .set_text_value_accesskit(r"D:\must-not-write");
+    harness.run();
+
+    assert_eq!(fs::read(&path).unwrap(), persisted_bytes);
+    assert_eq!(
+        harness.state().state().draft().window_position,
+        Some(WindowPosition { x: 4, y: 5 })
+    );
+    assert_eq!(harness.state().state().last_error(), None);
+}
+
+#[test]
+fn trial_frozen_ui_on_exit_does_not_persist_window_position_until_verified() {
+    use crate::domain::settings::WindowPosition;
+
+    let directory = tempdir().unwrap();
+    let path = directory.path().join("BrowserHarbor.json");
+    let initial = WindowPosition { x: 10, y: 20 };
+    let state = AppState::for_update_trial(
+        Settings {
+            window_position: Some(initial),
+            ..Settings::default()
+        },
+        ConfigStore::new(path.clone()),
+        directory.path().to_path_buf(),
+        path.clone(),
+        directory.path().join("portable/BrowserHarbor.json"),
+    );
+    let mut app = BrowserHarborApp::new(state);
+    assert!(app.state.is_write_frozen());
+    app.observed_window_position = Some(WindowPosition { x: 500, y: 400 });
+    eframe::App::on_exit(&mut app);
+
+    assert!(!path.exists());
+    assert_eq!(app.state.draft().window_position, Some(initial));
+    assert_eq!(app.state.last_error(), None);
+
+    let proof = crate::infra::windows::app_update::TrialCommitVerified::fixture_for_app_state();
+    app.state.unlock_for_verified_update(&proof);
+    eframe::App::on_exit(&mut app);
+    assert!(path.exists());
+    assert_eq!(
+        ConfigStore::new(path).load().unwrap().window_position,
+        Some(WindowPosition { x: 500, y: 400 })
+    );
+}
+
+#[test]
 fn catsxp_downgrade_does_not_claim_an_equal_base_version() {
     let mut harness = harness();
     harness.state_mut().state.select(TargetId::Catsxp);
@@ -3167,4 +3562,747 @@ fn catsxp_downgrade_does_not_claim_an_equal_base_version() {
     harness.run();
     harness.get_by_label("确认降级浏览器");
     assert!(harness.query_by_label("当前 EXE 的基础版本相同，但无法确认渠道或 Beta 修订。继续将安装当前选择的渠道和修订。").is_none());
+}
+
+use super::self_update::{
+    SignedUpdatePhase,
+    test_support::{FakeBackend, FakeFailure},
+};
+use crate::infra::windows::app_update::{OccupancyState, fixture_startup_occupancy};
+use std::sync::atomic::Ordering;
+
+fn install_fake_signed_update(
+    app: &mut BrowserHarborApp,
+    update_root: &std::path::Path,
+    backend: &FakeBackend,
+) {
+    let occupancy = fixture_startup_occupancy(update_root).expect("synthetic startup occupancy");
+    app.startup_occupancy = Some(occupancy);
+    app.self_update
+        .set_test_capability(Some(backend.capability()));
+}
+
+fn signed_update_harness(
+    directory: &tempfile::TempDir,
+    update_root: &tempfile::TempDir,
+    settings: Settings,
+    backend: &FakeBackend,
+) -> Harness<'static, BrowserHarborApp> {
+    let state = AppState::new(
+        settings,
+        ConfigStore::new(directory.path().join("BrowserHarbor.json")),
+    );
+    let mut app = BrowserHarborApp::new(state);
+    install_fake_signed_update(&mut app, update_root.path(), backend);
+    harness_for(app)
+}
+
+fn pump_until(
+    harness: &mut Harness<'static, BrowserHarborApp>,
+    mut condition: impl FnMut(&BrowserHarborApp) -> bool,
+) -> bool {
+    for _ in 0..800 {
+        if condition(harness.state()) {
+            return true;
+        }
+        harness.step();
+        std::thread::sleep(std::time::Duration::from_millis(3));
+    }
+    harness.step();
+    condition(harness.state())
+}
+
+fn signed_update_available(harness: &mut Harness<'static, BrowserHarborApp>) {
+    assert!(harness.state_mut().start_signed_update_check());
+    assert!(
+        pump_until(harness, |app| app.self_update.phase()
+            == SignedUpdatePhase::Available),
+        "signed check did not publish the candidate"
+    );
+}
+
+fn open_version_menu(harness: &mut Harness<'static, BrowserHarborApp>) {
+    // Let a transient dialog/footer layout from the previous interaction settle before
+    // clicking the fixed footer version button.
+    harness.step();
+    harness.step();
+    let label = format!("ver {}", env!("CARGO_PKG_VERSION"));
+    harness.get_by_role_and_label(Role::Button, &label).click();
+    harness.run();
+}
+
+fn open_signed_update_confirmation(harness: &mut Harness<'static, BrowserHarborApp>) {
+    open_version_menu(harness);
+    harness
+        .get_by_role_and_label(Role::Button, "更新并重启")
+        .click();
+    harness.run();
+}
+
+fn confirm_signed_update_dialog(harness: &mut Harness<'static, BrowserHarborApp>) {
+    harness
+        .get_by_role_and_label(Role::Button, "确认更新并重启")
+        .click();
+    harness.step();
+}
+
+fn requests_close(harness: &Harness<'static, BrowserHarborApp>) -> bool {
+    harness.output().viewport_output[&eframe::egui::ViewportId::ROOT]
+        .commands
+        .contains(&eframe::egui::ViewportCommand::Close)
+}
+
+fn staging_directories(root: &std::path::Path) -> Vec<std::path::PathBuf> {
+    fs::read_dir(root)
+        .unwrap()
+        .flatten()
+        .filter(|entry| entry.file_type().is_ok_and(|kind| kind.is_dir()))
+        .map(|entry| entry.path())
+        .filter(|path| {
+            path.file_name().is_some_and(|name| {
+                name.to_string_lossy()
+                    .starts_with(".browser-harbor-update-")
+            })
+        })
+        .collect()
+}
+
+fn assert_manual_release_links(harness: &mut Harness<'static, BrowserHarborApp>) {
+    harness.get_by_role_and_label(Role::Link, "GitHub 发布页");
+    harness.get_by_role_and_label(Role::Link, "Gitee 发布页");
+}
+
+fn assert_no_signed_action(harness: &mut Harness<'static, BrowserHarborApp>) {
+    open_version_menu(harness);
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "更新并重启")
+            .is_none(),
+        "no signed update action may be offered"
+    );
+    assert_manual_release_links(harness);
+}
+
+#[test]
+fn signed_update_action_absent_without_keys_and_manual_links_remain() {
+    let mut harness = harness();
+    harness.state_mut().available_app_update = Some(super::LatestAppRelease {
+        version: "99.0.0".to_owned(),
+    });
+    harness.run();
+    assert_eq!(
+        harness.state().self_update.phase(),
+        SignedUpdatePhase::Unavailable
+    );
+    assert!(!harness.state_mut().start_signed_update_check());
+
+    let label = format!("ver {} ↑", env!("CARGO_PKG_VERSION"));
+    harness.get_by_role_and_label(Role::Button, &label).click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "更新并重启")
+            .is_none()
+    );
+    assert_manual_release_links(&mut harness);
+}
+
+#[test]
+fn signed_update_action_absent_without_valid_candidate() {
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12").check_none();
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.state_mut().available_app_update = Some(super::LatestAppRelease {
+        version: "99.0.0".to_owned(),
+    });
+    harness.run();
+    assert!(harness.state_mut().start_signed_update_check());
+    assert!(pump_until(&mut harness, |app| app.self_update.phase()
+        == SignedUpdatePhase::NoCandidate));
+    assert_eq!(counts.check.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.create_layout.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 0);
+
+    let label = format!("ver {} ↑", env!("CARGO_PKG_VERSION"));
+    harness.get_by_role_and_label(Role::Button, &label).click();
+    harness.run();
+    assert!(
+        harness
+            .query_by_role_and_label(Role::Button, "更新并重启")
+            .is_none()
+    );
+    assert_manual_release_links(&mut harness);
+}
+
+#[test]
+fn signed_update_requires_confirmation_before_layout_or_download() {
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12").with_candidate("v0.9.13");
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.run();
+    signed_update_available(&mut harness);
+    assert_eq!(counts.check.load(Ordering::SeqCst), 1);
+
+    open_version_menu(&mut harness);
+    let item = harness.get_by_role_and_label(Role::Button, "更新并重启");
+    assert!(!item.accesskit_node().is_disabled());
+    item.click();
+    harness.run();
+
+    harness.get_by_label("更新 Browser Harbor");
+    harness.get_by_label("v0.9.12 → v0.9.13");
+    harness.get_by_label_contains("保存当前配置后重启 Browser Harbor");
+    assert_eq!(counts.create_layout.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.refresh.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 0);
+    assert!(
+        staging_directories(update_root.path()).is_empty(),
+        "confirmation must not create the staging directory or download"
+    );
+
+    harness.get_by_role_and_label(Role::Button, "取消").click();
+    harness.run();
+    assert_eq!(
+        harness.state().self_update.phase(),
+        SignedUpdatePhase::Available
+    );
+    assert_eq!(counts.create_layout.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 0);
+    assert!(harness.query_by_label("更新 Browser Harbor").is_none());
+    assert_eq!(
+        harness.state().status_message.as_deref(),
+        Some("已取消 Browser Harbor 更新")
+    );
+}
+
+#[test]
+fn active_browser_operation_blocks_signed_update_start() {
+    use std::sync::mpsc;
+
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12").with_candidate("v0.9.13");
+    let counts = backend.counts();
+    let (_sender, receiver) = mpsc::channel();
+    let mut app = app_with_operation_receiver(&directory, receiver);
+    install_fake_signed_update(&mut app, update_root.path(), &backend);
+    let mut harness = harness_for(app);
+    signed_update_available(&mut harness);
+    assert!(harness.state().operation.is_some());
+
+    open_version_menu(&mut harness);
+    let item = harness.get_by_role_and_label(Role::Button, "更新并重启");
+    assert!(item.accesskit_node().is_disabled());
+    harness.state_mut().request_signed_app_update();
+    assert_eq!(
+        harness.state().self_update.phase(),
+        SignedUpdatePhase::Available
+    );
+    assert!(
+        harness
+            .state()
+            .self_update
+            .confirmation_candidate()
+            .is_none()
+    );
+    assert_eq!(counts.create_layout.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 0);
+}
+
+#[test]
+fn signed_update_download_can_be_cancelled_without_accepting_partial_exe() {
+    use crate::app::operation::OperationMode;
+
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12")
+        .with_candidate("v0.9.13")
+        .prepare_wait_cancel();
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.run();
+    signed_update_available(&mut harness);
+
+    open_signed_update_confirmation(&mut harness);
+    confirm_signed_update_dialog(&mut harness);
+    assert!(pump_until(&mut harness, |app| app.self_update.phase()
+        == SignedUpdatePhase::Preparing));
+    assert!(pump_until(&mut harness, |_| counts
+        .prepare
+        .load(Ordering::SeqCst)
+        == 1));
+
+    harness.step();
+    harness.step();
+    harness.get_by_label_contains("正在下载并校验 Browser Harbor 更新");
+    assert!(
+        harness
+            .get_by_role_and_label(Role::TextInput, "浏览器根目录")
+            .accesskit_node()
+            .is_disabled()
+    );
+    harness
+        .state_mut()
+        .start_operation(OperationMode::Check, false);
+    assert!(
+        harness.state().operation.is_none(),
+        "browser operations must be mutually exclusive with self-update"
+    );
+    let cancel = harness.get_by_role_and_label(Role::Button, "取消更新");
+    assert!(!cancel.accesskit_node().is_disabled());
+    cancel.click();
+    harness.step();
+    assert!(pump_until(&mut harness, |app| app.self_update.phase()
+        == SignedUpdatePhase::Failed));
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.refresh.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.authorize.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        harness
+            .state()
+            .startup_occupancy
+            .as_ref()
+            .map(|occupancy| occupancy.state()),
+        Some(OccupancyState::Shared)
+    );
+    assert!(!harness.state().state().is_write_frozen());
+    assert_eq!(
+        harness.state().status_message.as_deref(),
+        Some("已取消 Browser Harbor 更新")
+    );
+    assert!(!requests_close(&harness));
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::TextInput, "浏览器根目录")
+            .accesskit_node()
+            .is_disabled(),
+        "old UI must be usable after cancel"
+    );
+    assert!(!harness.state().self_update.handoff_retained());
+    assert_no_signed_action(&mut harness);
+
+    let staging = staging_directories(update_root.path());
+    assert!(
+        staging
+            .iter()
+            .all(|path| !path.join("BrowserHarbor-0.9.13-x64.exe").exists()),
+        "a cancelled download must not leave an accepted candidate executable"
+    );
+}
+
+#[test]
+fn signed_update_prepare_failure_keeps_old_ui_and_occupancy() {
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12")
+        .with_candidate("v0.9.13")
+        .prepare_fail(FakeFailure::AuthorizationChanged);
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.run();
+    signed_update_available(&mut harness);
+    open_signed_update_confirmation(&mut harness);
+    confirm_signed_update_dialog(&mut harness);
+    assert!(pump_until(&mut harness, |app| app.self_update.phase()
+        == SignedUpdatePhase::Failed));
+
+    assert_eq!(counts.create_layout.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.refresh.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.authorize.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.abort.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        harness
+            .state()
+            .startup_occupancy
+            .as_ref()
+            .map(|occupancy| occupancy.state()),
+        Some(OccupancyState::Shared)
+    );
+    assert!(!harness.state().state().is_write_frozen());
+    assert!(!requests_close(&harness));
+    assert_eq!(
+        harness.state().status_message.as_deref(),
+        Some("更新失败：授权或校验未通过，请稍后重试或手动下载")
+    );
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::TextInput, "浏览器根目录")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert_no_signed_action(&mut harness);
+}
+
+#[test]
+fn signed_update_refresh_failure_keeps_old_ui_and_occupancy() {
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12")
+        .with_candidate("v0.9.13")
+        .refresh_fail(FakeFailure::AuthorizationUnavailable);
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.run();
+    signed_update_available(&mut harness);
+    open_signed_update_confirmation(&mut harness);
+    confirm_signed_update_dialog(&mut harness);
+    assert!(pump_until(&mut harness, |app| app.self_update.phase()
+        == SignedUpdatePhase::Failed));
+
+    assert_eq!(counts.create_layout.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.refresh.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.authorize.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        harness
+            .state()
+            .startup_occupancy
+            .as_ref()
+            .map(|occupancy| occupancy.state()),
+        Some(OccupancyState::Shared)
+    );
+    assert!(!harness.state().state().is_write_frozen());
+    assert!(!requests_close(&harness));
+    assert_eq!(
+        harness.state().status_message.as_deref(),
+        Some("更新失败：授权已变化或不可用，请重新检查更新")
+    );
+    assert_no_signed_action(&mut harness);
+}
+
+#[test]
+fn signed_update_layout_failure_keeps_old_ui_and_occupancy() {
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12")
+        .with_candidate("v0.9.13")
+        .layout_fail();
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.run();
+    signed_update_available(&mut harness);
+    open_signed_update_confirmation(&mut harness);
+    confirm_signed_update_dialog(&mut harness);
+    assert!(pump_until(&mut harness, |app| app.self_update.phase()
+        == SignedUpdatePhase::Failed));
+
+    assert_eq!(counts.create_layout.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        harness
+            .state()
+            .startup_occupancy
+            .as_ref()
+            .map(|occupancy| occupancy.state()),
+        Some(OccupancyState::Shared)
+    );
+    assert!(!harness.state().state().is_write_frozen());
+    assert_eq!(
+        harness.state().status_message.as_deref(),
+        Some("无法准备更新：程序所在位置不支持自动更新，请使用手动下载")
+    );
+    assert_no_signed_action(&mut harness);
+}
+
+#[test]
+fn signed_update_handoff_failure_retains_occupancy_and_old_ui() {
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12")
+        .with_candidate("v0.9.13")
+        .handoff_fail(FakeFailure::GateBusy);
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.run();
+    signed_update_available(&mut harness);
+    open_signed_update_confirmation(&mut harness);
+    confirm_signed_update_dialog(&mut harness);
+    assert!(pump_until(&mut harness, |app| app.self_update.phase()
+        == SignedUpdatePhase::Failed));
+
+    assert_eq!(counts.create_layout.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.refresh.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.authorize.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.abort.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        harness
+            .state()
+            .startup_occupancy
+            .as_ref()
+            .map(|occupancy| occupancy.state()),
+        Some(OccupancyState::Shared)
+    );
+    assert!(!harness.state().state().is_write_frozen());
+    assert!(!requests_close(&harness));
+    assert_eq!(
+        harness.state().status_message.as_deref(),
+        Some("无法启动更新程序：另一实例正在使用 Browser Harbor，请稍后重试")
+    );
+    assert!(!harness.state().self_update.handoff_retained());
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::TextInput, "浏览器根目录")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert_no_signed_action(&mut harness);
+}
+
+#[test]
+fn signed_update_accepted_handoff_flushes_freezes_authorizes_and_requests_close() {
+    use crate::domain::settings::WindowPosition;
+
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12").with_candidate("v0.9.13");
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.run();
+    let position = WindowPosition { x: 111, y: 222 };
+    harness.state_mut().state.update_draft(|settings| {
+        settings.theme = ThemeMode::Dark;
+    });
+    harness.state_mut().observed_window_position = Some(position);
+    signed_update_available(&mut harness);
+
+    open_signed_update_confirmation(&mut harness);
+    confirm_signed_update_dialog(&mut harness);
+    assert!(
+        pump_until(&mut harness, |app| app.state().is_write_frozen()
+            && counts.authorize.load(Ordering::SeqCst) == 1),
+        "accepted handoff must flush, freeze and authorize old exit"
+    );
+    assert_eq!(counts.create_layout.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.refresh.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.abort.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        harness
+            .state()
+            .startup_occupancy
+            .as_ref()
+            .map(|occupancy| occupancy.state()),
+        Some(OccupancyState::Released)
+    );
+    assert!(harness.state().self_update.handoff_retained());
+    assert!(requests_close(&harness));
+    assert!(harness.state().app_update_receiver.is_none());
+
+    let config_path = directory.path().join("BrowserHarbor.json");
+    let persisted = ConfigStore::new(config_path.clone()).load().unwrap();
+    assert_eq!(persisted.theme, ThemeMode::Dark);
+    assert_eq!(persisted.window_position, Some(position));
+
+    let frozen_bytes = fs::read(&config_path).unwrap();
+    harness.state_mut().observed_window_position = Some(WindowPosition { x: 555, y: 444 });
+    let frozen_draft_position = harness.state().state().draft().window_position;
+    eframe::App::on_exit(harness.state_mut());
+    assert_eq!(
+        fs::read(&config_path).unwrap(),
+        frozen_bytes,
+        "frozen on_exit must not write window position or config"
+    );
+    assert_eq!(
+        harness.state().state().draft().window_position,
+        frozen_draft_position
+    );
+    assert_eq!(harness.state().state().last_error(), None);
+}
+
+#[test]
+fn signed_update_flush_failure_aborts_without_closing_and_stays_unfrozen() {
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let config_path = directory.path().join("BrowserHarbor.json");
+    let store = ConfigStore::new(config_path.clone());
+    store.save(&Settings::default()).unwrap();
+    let blocked = directory.path().join("BrowserHarbor.json.tmp");
+    fs::create_dir(&blocked).unwrap();
+    let settings = store.load().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12").with_candidate("v0.9.13");
+    let counts = backend.counts();
+    let mut harness = signed_update_harness(&directory, &update_root, settings, &backend);
+    harness.run();
+    harness.state_mut().state.update_draft(|settings| {
+        settings.theme = ThemeMode::Dark;
+    });
+    signed_update_available(&mut harness);
+
+    open_signed_update_confirmation(&mut harness);
+    confirm_signed_update_dialog(&mut harness);
+    assert!(
+        pump_until(&mut harness, |_| counts.abort.load(Ordering::SeqCst) == 1),
+        "flush failure must abort the accepted handoff"
+    );
+    assert_eq!(counts.authorize.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 1);
+    assert!(!harness.state().state().is_write_frozen());
+    assert!(!requests_close(&harness));
+    assert!(harness.state().self_update.handoff_retained());
+    assert_eq!(
+        harness
+            .state()
+            .startup_occupancy
+            .as_ref()
+            .map(|occupancy| occupancy.state()),
+        Some(OccupancyState::Released)
+    );
+    assert_eq!(
+        harness.state().status_message.as_deref(),
+        Some("无法保存当前配置，更新已取消")
+    );
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::TextInput, "浏览器根目录")
+            .accesskit_node()
+            .is_disabled(),
+        "old UI must remain usable after flush failure"
+    );
+    assert!(ConfigStore::new(config_path.clone()).load().unwrap().theme == ThemeMode::System);
+}
+
+#[test]
+fn unsupported_update_location_keeps_normal_app_running_without_signed_action() {
+    let directory = tempdir().unwrap();
+    let state = AppState::new(
+        Settings::default(),
+        ConfigStore::new(directory.path().join("BrowserHarbor.json")),
+    );
+    let mut harness = harness_for(BrowserHarborApp::with_startup_occupancy(state, None));
+    harness.run();
+    assert_eq!(
+        harness.state().self_update.phase(),
+        SignedUpdatePhase::Unavailable
+    );
+    assert!(!harness.state_mut().start_signed_update_check());
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::Button, "检查更新")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert_no_signed_action(&mut harness);
+
+    // Even if a startup occupancy exists, a missing capability (no keys or unsupported
+    // location) disables only signed updates while the normal window remains usable.
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12").with_candidate("v0.9.13");
+    let state = AppState::new(
+        Settings::default(),
+        ConfigStore::new(directory.path().join("BrowserHarbor.json")),
+    );
+    let mut app = BrowserHarborApp::new(state);
+    app.startup_occupancy = Some(fixture_startup_occupancy(update_root.path()).unwrap());
+    app.self_update.set_test_capability(None);
+    let mut harness = harness_for(app);
+    harness.run();
+    assert_eq!(
+        harness.state().self_update.phase(),
+        SignedUpdatePhase::Unavailable
+    );
+    assert!(!harness.state_mut().start_signed_update_check());
+    assert_no_signed_action(&mut harness);
+    let _ = backend;
+}
+
+#[test]
+fn signed_update_worker_panic_after_gate_release_closes_old_window() {
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12")
+        .with_candidate("v0.9.13")
+        .panic_after_gate_release();
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.run();
+    signed_update_available(&mut harness);
+    open_signed_update_confirmation(&mut harness);
+    confirm_signed_update_dialog(&mut harness);
+    assert!(pump_until(&mut harness, |app| {
+        app.self_update.phase() == SignedUpdatePhase::Failed
+    }));
+    assert!(requests_close(&harness));
+
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.authorize.load(Ordering::SeqCst), 0);
+    assert_eq!(
+        harness
+            .state()
+            .startup_occupancy
+            .as_ref()
+            .map(|occupancy| occupancy.state()),
+        Some(OccupancyState::Released)
+    );
+    assert!(!harness.state().state().is_write_frozen());
+    assert!(!harness.state().self_update.handoff_retained());
+    assert!(!harness.state().signed_update_can_start());
+}
+
+#[test]
+fn signed_update_worker_panic_recovers_occupancy_and_gate() {
+    let directory = tempdir().unwrap();
+    let update_root = tempdir().unwrap();
+    let backend = FakeBackend::new(update_root.path(), "v0.9.12")
+        .with_candidate("v0.9.13")
+        .panic_in_prepare();
+    let counts = backend.counts();
+    let mut harness =
+        signed_update_harness(&directory, &update_root, Settings::default(), &backend);
+    harness.run();
+    signed_update_available(&mut harness);
+    open_signed_update_confirmation(&mut harness);
+    confirm_signed_update_dialog(&mut harness);
+    assert!(pump_until(&mut harness, |app| app.self_update.phase()
+        == SignedUpdatePhase::Failed));
+
+    assert_eq!(counts.prepare.load(Ordering::SeqCst), 1);
+    assert_eq!(counts.refresh.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.handoff.load(Ordering::SeqCst), 0);
+    assert_eq!(counts.authorize.load(Ordering::SeqCst), 0);
+    let occupancy = harness
+        .state()
+        .startup_occupancy
+        .as_ref()
+        .expect("worker panic must restore the startup occupancy from its shared slot");
+    assert_eq!(occupancy.state(), OccupancyState::Shared);
+    assert!(
+        occupancy.fixture_gate_held(),
+        "restored occupancy must still hold the startup gate"
+    );
+    assert!(!harness.state().state().is_write_frozen());
+    assert!(!requests_close(&harness));
+    assert_eq!(
+        harness.state().status_message.as_deref(),
+        Some("更新失败，请稍后重试或手动下载")
+    );
+    assert!(!harness.state().self_update.handoff_retained());
+    assert!(
+        !harness
+            .get_by_role_and_label(Role::TextInput, "浏览器根目录")
+            .accesskit_node()
+            .is_disabled()
+    );
+    assert_no_signed_action(&mut harness);
 }
