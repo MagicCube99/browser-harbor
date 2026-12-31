@@ -15,10 +15,9 @@ jobs:
     runs-on: windows-2025
     timeout-minutes: 50
     env:
-      # Public verification keys only (64 lowercase hex chars). When unset/empty the build
-      # compiles without in-app update trust roots and the EXE stays manual-download only.
-      BROWSER_HARBOR_APP_UPDATE_AUTHORIZATION_PUBLIC_KEY: ${{ vars.APP_UPDATE_AUTHORIZATION_PUBLIC_KEY }}
-      BROWSER_HARBOR_APP_UPDATE_LEASE_PUBLIC_KEY: ${{ vars.APP_UPDATE_LEASE_PUBLIC_KEY }}
+      # Public verification key only (64 lowercase hex chars). When unset/empty the build
+      # compiles without an in-app update trust root and the EXE stays manual-download only.
+      BROWSER_HARBOR_APP_UPDATE_PUBLIC_KEY: ${{ vars.APP_UPDATE_PUBLIC_KEY }}
     steps:
       - name: Check out source
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0

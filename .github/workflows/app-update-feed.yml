@@ -1,39 +1,31 @@
 name: App Update Feed
 
-# Signed application self-update feed automation (`app-update-live:assets/app-update.json`).
+# Single-key signed application self-update feed (`app-update-live:assets/app-update.json`).
 #
-# Security boundaries:
-# - Never runs on pull requests or arbitrary branches; signing jobs enforce protected `main`.
-# - Authorization key and lease key live in separate GitHub protected environments:
-#   - `app-update-authorization`: manual required reviewers (no self-approval recommended);
-#     used ONLY for manual `authorize` / `disable` actions.
-#   - `app-update-lease`: restricted to protected `main` without manual approval;
-#     used ONLY for daily renewal (03:17 UTC) and minting the initial lease bound to an
-#     already-approved authorization.
-# - Build/verification jobs receive NO signing secrets; signing jobs receive only their own
-#   single-role secret and never emit secrets to logs, summaries, artifacts, or caches.
-# - Never force-pushes `app-update-live`. Writes serialize via fresh remote head re-read +
-#   parent check + fast-forward push so a pending withdrawal is never cancelled or overwritten
-#   by renewal. (No `concurrency: cancel-in-progress: true` on write jobs.)
-# - Third-party actions are pinned to reviewed immutable commit SHAs. Re-audit and update the
-#   pins deliberately before enabling production environments/secrets (see the runbook).
+# - Manual `authorize` and `disable` run from protected `main` under the protected
+#   `app-update-signing` environment (required reviewers recommended).
+# - The daily 03:17 UTC schedule only checks expiry and never signs.
+# - A manual `mirror` operation or a successful publish mirrors the canonical GitHub feed to
+#   Gitee and verifies exact bytes/signatures from both fixed raw URLs.
+# - No signing secret is available to the prepare or mirror jobs. The private key is removed
+#   from the signing shell environment immediately and passed only to the single CLI signing
+#   process. Third-party actions are pinned to reviewed commit SHAs.
 
 on:
   schedule:
-    # Daily renewal check and 72-hour expiry alert at 03:17 UTC.
     - cron: "17 3 * * *"
   workflow_dispatch:
     inputs:
       operation:
-        description: "Operation: authorize, disable, or renew"
+        description: "Operation: authorize, disable, or mirror"
         required: true
         type: choice
         options:
           - authorize
           - disable
-          - renew
+          - mirror
       tag:
-        description: "Stable release tag vX.Y.Z (required for authorize; empty for disable/renew)"
+        description: "Stable release tag vX.Y.Z (required for authorize)"
         required: false
         type: string
         default: ""
@@ -43,7 +35,7 @@ on:
         type: string
         default: "365"
       expected_revision:
-        description: "Optional explicit authorization revision to mint (must be > current revision)"
+        description: "Optional explicit authorization revision (must be > current revision)"
         required: false
         type: string
         default: ""
@@ -52,30 +44,29 @@ on:
         required: false
         type: string
         default: ""
-      force_renew:
-        description: "Renew even before 7 days elapsed since previous lease (only used by renew)"
-        required: false
-        type: boolean
-        default: false
 
 permissions: {}
 
 jobs:
-  # ---------------------------------------------------------------------------
-  # 1. Build & self-test operator CLI with zero signing secrets.
-  # ---------------------------------------------------------------------------
-  build-cli:
-    name: Build and test app_update_feed CLI
+  prepare:
+    name: Validate configuration and plan the feed operation
     runs-on: windows-2025
     timeout-minutes: 25
     permissions:
       contents: read
     outputs:
-      ref_ok: ${{ steps.guard.outputs.ref_ok }}
       operation: ${{ steps.guard.outputs.operation }}
-      auth_pub_key: ${{ steps.keys.outputs.auth_pub_key }}
-      lease_pub_key: ${{ steps.keys.outputs.lease_pub_key }}
-      keys_configured: ${{ steps.keys.outputs.keys_configured }}
+      enabled: ${{ steps.keys.outputs.enabled }}
+      auth_pub: ${{ steps.keys.outputs.auth_pub }}
+      baseline_parent: ${{ steps.plan.outputs.baseline_parent }}
+      baseline_revision: ${{ steps.plan.outputs.baseline_revision }}
+      tag: ${{ steps.plan.outputs.tag }}
+      asset_name: ${{ steps.plan.outputs.asset_name }}
+      asset_size: ${{ steps.plan.outputs.asset_size }}
+      asset_sha256: ${{ steps.plan.outputs.asset_sha256 }}
+      lifetime_days: ${{ steps.plan.outputs.lifetime_days }}
+      target_revision: ${{ steps.plan.outputs.target_revision }}
+      disable_floor: ${{ steps.plan.outputs.disable_floor }}
     steps:
       - name: Enforce protected main ref and parse operation
         id: guard
@@ -96,59 +87,50 @@ jobs:
             exit 1
           fi
           if [[ "${EVENT_NAME}" == "schedule" ]]; then
-            op="renew"
+            op="check"
           else
             case "${INPUT_OPERATION}" in
-              authorize|disable|renew) op="${INPUT_OPERATION}" ;;
+              authorize|disable|mirror) op="${INPUT_OPERATION}" ;;
               *)
                 echo "::error title=Invalid operation::Unsupported operation input."
                 exit 1
                 ;;
             esac
           fi
-          printf 'ref_ok=true\noperation=%s\n' "$op" >> "$GITHUB_OUTPUT"
+          printf 'operation=%s\n' "$op" >> "$GITHUB_OUTPUT"
 
-      - name: Check out reviewed source from main (no persisted credentials)
+      - name: Check out triggering commit (no persisted credentials)
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
           fetch-depth: 1
           persist-credentials: false
 
-      - name: Validate configured public verification keys
+      - name: Validate configured public verification key
         id: keys
         shell: bash
         env:
           EVENT_NAME: ${{ github.event_name }}
-          AUTH_PUB: ${{ vars.APP_UPDATE_AUTHORIZATION_PUBLIC_KEY }}
-          LEASE_PUB: ${{ vars.APP_UPDATE_LEASE_PUBLIC_KEY }}
+          AUTH_PUB: ${{ vars.APP_UPDATE_PUBLIC_KEY }}
         run: |
           set -euo pipefail
-          if [[ -z "${AUTH_PUB:-}" || -z "${LEASE_PUB:-}" ]]; then
-            echo "keys_configured=false" >> "$GITHUB_OUTPUT"
+          if [[ -z "${AUTH_PUB:-}" ]]; then
+            echo "enabled=false" >> "$GITHUB_OUTPUT"
             if [[ "${EVENT_NAME}" == "schedule" ]]; then
-              echo "::notice title=App update feed disabled::Public keys are not configured; the scheduled run is a no-op."
+              echo "::notice title=App update feed disabled::APP_UPDATE_PUBLIC_KEY is not configured; the scheduled run is a no-op."
               exit 0
             fi
-            echo "::error title=Public keys not configured::Set repository variables APP_UPDATE_AUTHORIZATION_PUBLIC_KEY and APP_UPDATE_LEASE_PUBLIC_KEY before enabling app-update-feed."
+            echo "::error title=Public key not configured::Set repository variable APP_UPDATE_PUBLIC_KEY before enabling app-update-feed."
             exit 1
           fi
-          if [[ ! "${AUTH_PUB}" =~ ^[0-9a-f]{64}$ || ! "${LEASE_PUB}" =~ ^[0-9a-f]{64}$ ]]; then
-            echo "::error title=Malformed public key::Public keys must be 64 lowercase hex characters."
+          if [[ ! "${AUTH_PUB}" =~ ^[0-9a-f]{64}$ ]]; then
+            echo "::error title=Malformed public key::APP_UPDATE_PUBLIC_KEY must be 64 lowercase hex characters."
             exit 1
           fi
-          if [[ "${AUTH_PUB}" == "${LEASE_PUB}" ]]; then
-            echo "::error title=Duplicate role keys::Authorization and lease public keys must be distinct."
-            exit 1
-          fi
-          {
-            printf 'keys_configured=true\n'
-            printf 'auth_pub_key=%s\n' "${AUTH_PUB}"
-            printf 'lease_pub_key=%s\n' "${LEASE_PUB}"
-          } >> "$GITHUB_OUTPUT"
+          printf 'enabled=true\nauth_pub=%s\n' "${AUTH_PUB}" >> "$GITHUB_OUTPUT"
 
       - name: Install pinned Rust toolchain
-        if: steps.keys.outputs.keys_configured == 'true'
+        if: steps.keys.outputs.enabled == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -156,7 +138,7 @@ jobs:
           rustup default 1.99.1
 
       - name: Test and build app_update_feed binary
-        if: steps.keys.outputs.keys_configured == 'true'
+        if: steps.keys.outputs.enabled == 'true'
         shell: bash
         run: |
           set -euo pipefail
@@ -165,8 +147,234 @@ jobs:
           cp target/release/app_update_feed.exe "${RUNNER_TEMP}/app_update_feed.exe"
           (cd "${RUNNER_TEMP}" && sha256sum app_update_feed.exe > app_update_feed.sha256)
 
+      - name: Plan and audit operation
+        id: plan
+        if: steps.keys.outputs.enabled == 'true'
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+          GH_REPO: ${{ github.repository }}
+          OP: ${{ steps.guard.outputs.operation }}
+          INPUT_TAG: ${{ inputs.tag }}
+          INPUT_LIFETIME_DAYS: ${{ inputs.max_lifetime_days }}
+          INPUT_EXPECTED_REVISION: ${{ inputs.expected_revision }}
+          INPUT_DISABLE_FLOOR: ${{ inputs.disable_floor_version }}
+          AUTH_PUB: ${{ steps.keys.outputs.auth_pub }}
+        run: |
+          set -euo pipefail
+          cd "${RUNNER_TEMP}"
+          sha256sum -c app_update_feed.sha256
+          chmod 0755 app_update_feed.exe
+          cli="${RUNNER_TEMP}/app_update_feed.exe"
+          cd "${GITHUB_WORKSPACE}"
+
+          work="${RUNNER_TEMP}/plan"
+          mkdir -p "$work"
+          now="$(date -u +%s)"
+          remote_url="https://github.com/${GH_REPO}.git"
+          baseline_parent="none"
+          baseline_revision="0"
+          tag=""
+          asset_name=""
+          asset_size=""
+          asset_sha256=""
+          lifetime_days=""
+          target_revision=""
+          disable_floor=""
+
+          read_baseline() {
+            git -C "$work/repo" show "FETCH_HEAD:assets/app-update.json" > "$work/current-feed.json"
+            baseline_revision="$(bash scripts/app-update/feed-ops.sh inspect-feed --feed "$work/current-feed.json" | awk -F= '$1=="revision"{print $2}')"
+          }
+
+          case "${OP}" in
+            check)
+              set +e
+              git ls-remote --exit-code "$remote_url" "refs/heads/app-update-live" > "$work/ls-remote.txt" 2> "$work/ls-remote.err"
+              ls_rc=$?
+              set -e
+              if (( ls_rc == 2 )); then
+                echo "::notice title=No active feed::app-update-live does not exist yet; no authorization to check."
+                exit 0
+              elif (( ls_rc != 0 )); then
+                cat "$work/ls-remote.err" >&2 || true
+                echo "::error title=Cannot read feed branch::git ls-remote failed with exit code ${ls_rc}."
+                exit 1
+              fi
+              git init -q "$work/repo"
+              git -C "$work/repo" fetch -q --depth=1 "$remote_url" "refs/heads/app-update-live"
+              read_baseline
+              echo "Current feed revision=${baseline_revision}."
+              if ! "$cli" verify --feed "$work/current-feed.json" --public-key "$AUTH_PUB" --now "$now" > "$work/verify.txt" 2> "$work/verify.err"; then
+                cat "$work/verify.err" >&2 || true
+                echo "::error title=App update authorization expired or invalid::Manual re-authorization is required for in-app updates."
+                exit 1
+              fi
+              status="$(tr ' ' '\n' < "$work/verify.txt" | awk -F= '$1=="status"{print $2}')"
+              if [[ "$status" == "disabled" ]]; then
+                echo "::notice title=App update disabled::The current feed is disabled; no authorization expiry action is due."
+                exit 0
+              fi
+              max_not_after="$(tr ' ' '\n' < "$work/verify.txt" | awk -F= '$1=="maxNotAfter"{print $2}')"
+              remaining=$((max_not_after - now))
+              if (( remaining <= 72 * 3600 )); then
+                echo "::warning title=App update authorization expires within 72 hours::Run operation=authorize for the same version before maxNotAfter=${max_not_after}."
+              fi
+              exit 0
+              ;;
+            authorize)
+              if [[ ! "${INPUT_TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+                echo "::error title=Invalid release tag::authorize requires a stable tag vX.Y.Z without leading zeros or suffix."
+                exit 1
+              fi
+              if [[ ! "${INPUT_LIFETIME_DAYS}" =~ ^[1-9][0-9]*$ ]] || (( INPUT_LIFETIME_DAYS < 1 || INPUT_LIFETIME_DAYS > 365 )); then
+                echo "::error title=Invalid lifetime::max_lifetime_days must be between 1 and 365."
+                exit 1
+              fi
+              tag="${INPUT_TAG}"
+              lifetime_days="${INPUT_LIFETIME_DAYS}"
+              asset_name="BrowserHarbor-${tag#v}-x64.exe"
+
+              gh release view "${tag}" --repo "${GH_REPO}" --json isDraft,isPrerelease,assets > "$work/release.json"
+              release_info="$(bash scripts/app-update/feed-ops.sh inspect-release --release "$work/release.json" --asset-name "${asset_name}")"
+              is_draft="$(awk -F= '$1=="is_draft"{print $2}' <<< "$release_info")"
+              is_prerelease="$(awk -F= '$1=="is_prerelease"{print $2}' <<< "$release_info")"
+              asset_count="$(awk -F= '$1=="asset_count"{print $2}' <<< "$release_info")"
+              if [[ "$is_draft" != "false" || "$is_prerelease" != "false" ]]; then
+                echo "::error title=Non-stable release::Tag ${tag} is draft=${is_draft}, prerelease=${is_prerelease}; refusing authorization."
+                exit 1
+              fi
+              if [[ "$asset_count" != "1" ]]; then
+                echo "::error title=Canonical release asset missing or duplicated::Expected exactly one ${asset_name} asset, found ${asset_count}."
+                exit 1
+              fi
+
+              mkdir -p "$work/gh" "$work/gitee"
+              gh_exe="$work/gh/${asset_name}"
+              curl --silent --show-error --fail --location --proto '=https' --max-time 120 \
+                "https://github.com/${GH_REPO}/releases/download/${tag}/${asset_name}" --output "$gh_exe"
+              gh_meta="$(bash scripts/app-update/feed-ops.sh verify-artifact --tag "$tag" --artifact "$gh_exe")"
+              asset_size="$(awk -F= '$1=="size"{print $2}' <<< "$gh_meta")"
+              asset_sha256="$(awk -F= '$1=="sha256"{print $2}' <<< "$gh_meta")"
+              api_size="$(awk -F= '$1=="asset_size"{print $2}' <<< "$release_info")"
+              if [[ "$api_size" != "$asset_size" ]]; then
+                echo "::error title=GitHub asset size mismatch::API reports ${api_size} bytes, downloaded ${asset_size} bytes."
+                exit 1
+              fi
+              gitee_exe="$work/gitee/${asset_name}"
+              curl --silent --show-error --fail --location --proto '=https' --max-time 180 \
+                "https://gitee.com/MagicCube99/browser-harbor/releases/download/${tag}/${asset_name}" --output "$gitee_exe"
+              bash scripts/app-update/feed-ops.sh verify-artifact --tag "$tag" --artifact "$gitee_exe" --expected-size "$asset_size" --expected-sha256 "$asset_sha256" >/dev/null
+
+              set +e
+              git ls-remote --exit-code "$remote_url" "refs/heads/app-update-live" > "$work/ls-remote.txt" 2> "$work/ls-remote.err"
+              ls_rc=$?
+              set -e
+              if (( ls_rc == 0 )); then
+                baseline_parent="$(awk 'NR==1 {print $1}' "$work/ls-remote.txt")"
+                git init -q "$work/repo"
+                git -C "$work/repo" fetch -q --depth=1 "$remote_url" "refs/heads/app-update-live"
+                read_baseline
+              elif (( ls_rc != 2 )); then
+                cat "$work/ls-remote.err" >&2 || true
+                echo "::error title=Cannot read feed branch::git ls-remote failed with exit code ${ls_rc}."
+                exit 1
+              fi
+              if [[ -n "${INPUT_EXPECTED_REVISION}" ]]; then
+                if [[ ! "${INPUT_EXPECTED_REVISION}" =~ ^[1-9][0-9]*$ ]]; then
+                  echo "::error title=Invalid revision::expected_revision must be a positive integer."
+                  exit 1
+                fi
+                target_revision="${INPUT_EXPECTED_REVISION}"
+                if (( target_revision <= baseline_revision )); then
+                  echo "::error title=Stale revision::expected_revision (${target_revision}) must be greater than current revision (${baseline_revision})."
+                  exit 1
+                fi
+              else
+                target_revision="$((baseline_revision + 1))"
+              fi
+              ;;
+            disable)
+              set +e
+              git ls-remote --exit-code "$remote_url" "refs/heads/app-update-live" > "$work/ls-remote.txt" 2> "$work/ls-remote.err"
+              ls_rc=$?
+              set -e
+              if (( ls_rc == 2 )); then
+                echo "::error title=No feed to disable::app-update-live does not exist yet."
+                exit 1
+              elif (( ls_rc != 0 )); then
+                cat "$work/ls-remote.err" >&2 || true
+                echo "::error title=Cannot read feed branch::git ls-remote failed with exit code ${ls_rc}."
+                exit 1
+              fi
+              baseline_parent="$(awk 'NR==1 {print $1}' "$work/ls-remote.txt")"
+              git init -q "$work/repo"
+              git -C "$work/repo" fetch -q --depth=1 "$remote_url" "refs/heads/app-update-live"
+              read_baseline
+              if [[ -n "${INPUT_DISABLE_FLOOR}" ]]; then
+                if [[ ! "${INPUT_DISABLE_FLOOR}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+                  echo "::error title=Invalid floor version::disable_floor_version must be stable vX.Y.Z."
+                  exit 1
+                fi
+                disable_floor="${INPUT_DISABLE_FLOOR}"
+              fi
+              if [[ -n "${INPUT_EXPECTED_REVISION}" ]]; then
+                if [[ ! "${INPUT_EXPECTED_REVISION}" =~ ^[1-9][0-9]*$ ]]; then
+                  echo "::error title=Invalid revision::expected_revision must be a positive integer."
+                  exit 1
+                fi
+                target_revision="${INPUT_EXPECTED_REVISION}"
+                if (( target_revision <= baseline_revision )); then
+                  echo "::error title=Stale revision::expected_revision (${target_revision}) must be greater than current revision (${baseline_revision})."
+                  exit 1
+                fi
+              else
+                target_revision="$((baseline_revision + 1))"
+              fi
+              ;;
+            mirror)
+              ;;
+            *)
+              echo "::error title=Invalid operation::Unsupported operation input."
+              exit 1
+              ;;
+          esac
+
+          {
+            printf 'baseline_parent=%s\n' "${baseline_parent}"
+            printf 'baseline_revision=%s\n' "${baseline_revision}"
+            printf 'tag=%s\n' "${tag}"
+            printf 'asset_name=%s\n' "${asset_name}"
+            printf 'asset_size=%s\n' "${asset_size}"
+            printf 'asset_sha256=%s\n' "${asset_sha256}"
+            printf 'lifetime_days=%s\n' "${lifetime_days}"
+            printf 'target_revision=%s\n' "${target_revision}"
+            printf 'disable_floor=%s\n' "${disable_floor}"
+          } >> "$GITHUB_OUTPUT"
+
+          {
+            echo "## App Update Feed — Pending Approval"
+            echo ""
+            echo "| Field | Value |"
+            echo "| --- | --- |"
+            echo "| Trigger | \`${GITHUB_EVENT_NAME}\` (${GITHUB_ACTOR}) |"
+            echo "| Operation | \`${OP}\` |"
+            echo "| Baseline head | \`${baseline_parent}\` (revision \`${baseline_revision}\`) |"
+            if [[ "${OP}" == "authorize" ]]; then
+              echo "| Planned revision | \`${target_revision}\` |"
+              echo "| Target release tag | \`${tag}\` |"
+              echo "| Canonical asset | \`${asset_name}\` |"
+              echo "| Verified size (GitHub & Gitee) | \`${asset_size}\` bytes |"
+              echo "| Verified SHA-256 (GitHub & Gitee) | \`${asset_sha256}\` |"
+              echo "| Authorization lifetime | \`${lifetime_days}\` days (max 365) |"
+            elif [[ "${OP}" == "disable" ]]; then
+              echo "| Planned revision | \`${target_revision}\` |"
+              echo "| Disable floor override | \`${disable_floor:-inherit}\` |"
+            fi
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload built CLI artifact
-        if: steps.keys.outputs.keys_configured == 'true'
+        if: steps.keys.outputs.enabled == 'true' && steps.guard.outputs.operation != 'check'
         uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
         with:
           name: app-update-feed-cli
@@ -176,273 +384,25 @@ jobs:
           retention-days: 1
           if-no-files-found: error
 
-  # ---------------------------------------------------------------------------
-  # 2. Prepare & audit manual authorize/disable request (NO signing secrets).
-  #    Runs BEFORE the manual approval gate so reviewers see exact version,
-  #    revision, commit, asset size, and GitHub + Gitee SHA-256 checksums.
-  # ---------------------------------------------------------------------------
-  prepare-manual:
-    name: Audit manual authorization / withdrawal request
-    needs: build-cli
+  sign-publish:
+    name: Sign and publish authorization change
+    needs: prepare
     if: >-
-      needs.build-cli.outputs.ref_ok == 'true' &&
-      needs.build-cli.outputs.keys_configured == 'true' &&
-      (needs.build-cli.outputs.operation == 'authorize' || needs.build-cli.outputs.operation == 'disable')
-    runs-on: windows-2025
-    timeout-minutes: 15
-    permissions:
-      contents: read
-    outputs:
-      operation: ${{ steps.audit.outputs.operation }}
-      tag: ${{ steps.audit.outputs.tag }}
-      asset_name: ${{ steps.audit.outputs.asset_name }}
-      asset_size: ${{ steps.audit.outputs.asset_size }}
-      asset_sha256: ${{ steps.audit.outputs.asset_sha256 }}
-      target_revision: ${{ steps.audit.outputs.target_revision }}
-      max_lifetime_days: ${{ steps.audit.outputs.max_lifetime_days }}
-      disable_floor_version: ${{ steps.audit.outputs.disable_floor_version }}
-      baseline_parent: ${{ steps.audit.outputs.baseline_parent }}
-      baseline_auth_revision: ${{ steps.audit.outputs.baseline_auth_revision }}
-      baseline_auth_digest: ${{ steps.audit.outputs.baseline_auth_digest }}
-      tag_commit: ${{ steps.audit.outputs.tag_commit }}
-    steps:
-      - name: Check out source from main
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Download built CLI
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: app-update-feed-cli
-          path: ${{ runner.temp }}/cli
-
-      - name: Verify CLI checksum and audit release + current head
-        id: audit
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          OPERATION: ${{ needs.build-cli.outputs.operation }}
-          INPUT_TAG: ${{ inputs.tag }}
-          INPUT_LIFETIME_DAYS: ${{ inputs.max_lifetime_days }}
-          INPUT_EXPECTED_REVISION: ${{ inputs.expected_revision }}
-          INPUT_DISABLE_FLOOR: ${{ inputs.disable_floor_version }}
-          AUTH_PUB: ${{ needs.build-cli.outputs.auth_pub_key }}
-          LEASE_PUB: ${{ needs.build-cli.outputs.lease_pub_key }}
-        run: |
-          set -euo pipefail
-          cd "${RUNNER_TEMP}/cli"
-          sha256sum -c app_update_feed.sha256
-          chmod 0755 app_update_feed.exe
-          cli="${RUNNER_TEMP}/cli/app_update_feed.exe"
-          cd "${GITHUB_WORKSPACE}"
-
-          work="${RUNNER_TEMP}/audit"
-          mkdir -p "$work"
-          now="$(date -u +%s)"
-
-          # Inspect current GitHub app-update-live head (read-only).
-          baseline_parent="none"
-          baseline_auth_revision="0"
-          baseline_auth_digest=""
-          set +e
-          git ls-remote --exit-code "https://github.com/${GH_REPO}.git" "refs/heads/app-update-live" > "${work}/ls-remote.txt" 2> "${work}/ls-remote.err"
-          ls_remote_rc=$?
-          set -e
-          if (( ls_remote_rc == 0 )); then
-            baseline_parent="$(awk 'NR==1 {print $1}' "${work}/ls-remote.txt")"
-            git init -q "${work}/feed-repo"
-            git -C "${work}/feed-repo" fetch -q --depth=1 "https://github.com/${GH_REPO}.git" "refs/heads/app-update-live"
-            git -C "${work}/feed-repo" show "FETCH_HEAD:assets/app-update.json" > "${work}/current-feed.json"
-            # Validate the existing head signatures (at its own issue time if now expired).
-            bash scripts/app-update/feed-ops.sh check-renewal-window \
-              --cli "${cli}" \
-              --feed "${work}/current-feed.json" \
-              --authorization-public-key "${AUTH_PUB}" \
-              --lease-public-key "${LEASE_PUB}" \
-              --now "${now}" \
-              --force false >/dev/null
-            baseline_info="$(bash scripts/app-update/feed-ops.sh inspect-feed --feed "${work}/current-feed.json")"
-            baseline_auth_revision="$(awk -F= '$1=="revision"{print $2}' <<< "$baseline_info")"
-            baseline_auth_digest="$(awk -F= '$1=="auth_digest"{print $2}' <<< "$baseline_info")"
-          elif (( ls_remote_rc != 2 )); then
-            cat "${work}/ls-remote.err" >&2 || true
-            echo "::error title=Cannot read feed branch::git ls-remote failed with exit code ${ls_remote_rc}; refusing to assume the feed is absent."
-            exit 1
-          fi
-
-          if [[ -n "${INPUT_EXPECTED_REVISION}" ]]; then
-            if [[ ! "${INPUT_EXPECTED_REVISION}" =~ ^[1-9][0-9]*$ ]]; then
-              echo "::error title=Invalid revision::expected_revision must be a positive integer."
-              exit 1
-            fi
-            target_revision="${INPUT_EXPECTED_REVISION}"
-            if (( target_revision <= baseline_auth_revision )); then
-              echo "::error title=Stale revision::expected_revision (${target_revision}) must be strictly greater than current revision (${baseline_auth_revision})."
-              exit 1
-            fi
-          else
-            target_revision="$((baseline_auth_revision + 1))"
-          fi
-
-          tag=""
-          asset_name=""
-          asset_size=""
-          asset_sha256=""
-          tag_commit=""
-          lifetime_days="365"
-          disable_floor=""
-
-          if [[ "${OPERATION}" == "authorize" ]]; then
-            if [[ ! "${INPUT_TAG}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-              echo "::error title=Invalid release tag::authorize requires a stable tag vX.Y.Z without leading zeros or suffix."
-              exit 1
-            fi
-            if [[ ! "${INPUT_LIFETIME_DAYS}" =~ ^[1-9][0-9]*$ ]] || (( INPUT_LIFETIME_DAYS < 1 || INPUT_LIFETIME_DAYS > 365 )); then
-              echo "::error title=Invalid lifetime::max_lifetime_days must be between 1 and 365."
-              exit 1
-            fi
-            tag="${INPUT_TAG}"
-            lifetime_days="${INPUT_LIFETIME_DAYS}"
-            asset_name="BrowserHarbor-${tag#v}-x64.exe"
-
-            # Verify GitHub Release exists, is NOT draft, NOT prerelease, and lists canonical asset.
-            gh release view "${tag}" --repo "${GH_REPO}" --json tagName,isDraft,isPrerelease,targetCommitish,assets > "${work}/release.json"
-            release_info="$(bash scripts/app-update/feed-ops.sh inspect-release --release "${work}/release.json" --asset-name "${asset_name}")"
-            is_draft="$(awk -F= '$1=="is_draft"{print $2}' <<< "$release_info")"
-            is_prerelease="$(awk -F= '$1=="is_prerelease"{print $2}' <<< "$release_info")"
-            asset_count="$(awk -F= '$1=="asset_count"{print $2}' <<< "$release_info")"
-            if [[ "${asset_count}" != "1" ]]; then
-              echo "::error title=Canonical release asset missing or duplicated::Expected exactly one ${asset_name} asset, found ${asset_count}."
-              exit 1
-            fi
-            if [[ "${is_draft}" != "false" || "${is_prerelease}" != "false" ]]; then
-              echo "::error title=Non-stable release::Tag ${tag} is draft=${is_draft}, prerelease=${is_prerelease}; refusing authorization."
-              exit 1
-            fi
-
-            tag_commit="$(git ls-remote "https://github.com/${GH_REPO}.git" "refs/tags/${tag}^{}" | awk 'NR==1 {print $1}')"
-            if [[ -z "${tag_commit}" ]]; then
-              tag_commit="$(git ls-remote "https://github.com/${GH_REPO}.git" "refs/tags/${tag}" | awk 'NR==1 {print $1}')"
-            fi
-            if [[ -z "${tag_commit}" ]]; then
-              echo "::error title=Missing tag::Tag ${tag} does not exist on GitHub."
-              exit 1
-            fi
-
-            # Download actual GitHub canonical EXE bytes and verify name/size/SHA-256.
-            gh_exe="${work}/gh/${asset_name}"
-            mkdir -p "${work}/gh"
-            curl --silent --show-error --fail --location --proto '=https' --max-time 120 \
-              "https://github.com/${GH_REPO}/releases/download/${tag}/${asset_name}" \
-              --output "${gh_exe}"
-            gh_meta="$(bash scripts/app-update/feed-ops.sh verify-artifact --tag "${tag}" --artifact "${gh_exe}")"
-            asset_size="$(awk -F= '$1=="size"{print $2}' <<< "$gh_meta")"
-            asset_sha256="$(awk -F= '$1=="sha256"{print $2}' <<< "$gh_meta")"
-
-            # Also verify GitHub Release asset metadata size matches downloaded bytes.
-            api_size="$(awk -F= '$1=="asset_size"{print $2}' <<< "$release_info")"
-            if [[ "${api_size}" != "${asset_size}" ]]; then
-              echo "::error title=GitHub asset size mismatch::API reports ${api_size} bytes, downloaded ${asset_size} bytes."
-              exit 1
-            fi
-
-            # Independently download actual Gitee Release EXE bytes (same-size different-bytes MUST fail).
-            gitee_exe="${work}/gitee/${asset_name}"
-            mkdir -p "${work}/gitee"
-            curl --silent --show-error --fail --location --proto '=https' --max-time 180 \
-              "https://gitee.com/MagicCube99/browser-harbor/releases/download/${tag}/${asset_name}" \
-              --output "${gitee_exe}"
-            bash scripts/app-update/feed-ops.sh verify-artifact \
-              --tag "${tag}" \
-              --artifact "${gitee_exe}" \
-              --expected-size "${asset_size}" \
-              --expected-sha256 "${asset_sha256}" >/dev/null
-          else
-            # disable operation
-            if [[ "${baseline_parent}" == "none" ]]; then
-              echo "::error title=No feed to disable::app-update-live does not exist yet."
-              exit 1
-            fi
-            if [[ -n "${INPUT_DISABLE_FLOOR}" ]]; then
-              if [[ ! "${INPUT_DISABLE_FLOOR}" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
-                echo "::error title=Invalid floor version::disable_floor_version must be stable vX.Y.Z."
-                exit 1
-              fi
-              disable_floor="${INPUT_DISABLE_FLOOR}"
-            fi
-          fi
-
-          {
-            printf 'operation=%s\n' "${OPERATION}"
-            printf 'tag=%s\n' "${tag}"
-            printf 'asset_name=%s\n' "${asset_name}"
-            printf 'asset_size=%s\n' "${asset_size}"
-            printf 'asset_sha256=%s\n' "${asset_sha256}"
-            printf 'target_revision=%s\n' "${target_revision}"
-            printf 'max_lifetime_days=%s\n' "${lifetime_days}"
-            printf 'disable_floor_version=%s\n' "${disable_floor}"
-            printf 'baseline_parent=%s\n' "${baseline_parent}"
-            printf 'baseline_auth_revision=%s\n' "${baseline_auth_revision}"
-            printf 'baseline_auth_digest=%s\n' "${baseline_auth_digest}"
-            printf 'tag_commit=%s\n' "${tag_commit}"
-          } >> "$GITHUB_OUTPUT"
-
-          {
-            echo "## App Update Feed — Pending Manual Approval"
-            echo ""
-            echo "| Field | Value |"
-            echo "| --- | --- |"
-            echo "| Trigger | \`${GITHUB_EVENT_NAME}\` (${GITHUB_ACTOR}) |"
-            echo "| Operation | \`${OPERATION}\` |"
-            echo "| Baseline head | \`${baseline_parent}\` (revision \`${baseline_auth_revision}\`) |"
-            echo "| Planned revision | \`${target_revision}\` |"
-            if [[ "${OPERATION}" == "authorize" ]]; then
-              echo "| Target release tag | \`${tag}\` |"
-              echo "| Tag commit | \`${tag_commit}\` |"
-              echo "| Canonical asset | \`${asset_name}\` |"
-              echo "| Verified size (GitHub & Gitee) | \`${asset_size}\` bytes |"
-              echo "| Verified SHA-256 (GitHub & Gitee) | \`${asset_sha256}\` |"
-              echo "| Authorization lifetime | \`${lifetime_days}\` days (max 365) |"
-            else
-              echo "| Disable floor override | \`${disable_floor:-inherit}\` |"
-            fi
-          } >> "$GITHUB_STEP_SUMMARY"
-
-  # ---------------------------------------------------------------------------
-  # 3a. Manual approval + authorization-key signing job.
-  #     Holds ONLY BROWSER_HARBOR_APP_UPDATE_AUTHORIZATION_SIGNING_KEY.
-  #     Waits for human approval outside any feed write lock.
-  #     - For `disable`: immediately verifies and publishes non-force commit to
-  #       `app-update-live` (no lease needed or allowed).
-  #     - For `authorize`: produces the signed authorization envelope as an
-  #       artifact for `authorize-initial-lease` (which holds the lease key) so
-  #       `app-update-live` NEVER switches until BOTH signatures are generated
-  #       and verified together.
-  # ---------------------------------------------------------------------------
-  sign-authorization:
-    name: Approve and sign authorization / withdrawal
-    needs: [build-cli, prepare-manual]
-    if: >-
-      needs.build-cli.outputs.ref_ok == 'true' &&
-      (needs.prepare-manual.outputs.operation == 'authorize' || needs.prepare-manual.outputs.operation == 'disable')
+      needs.prepare.outputs.enabled == 'true' &&
+      (needs.prepare.outputs.operation == 'authorize' || needs.prepare.outputs.operation == 'disable')
     environment:
-      name: app-update-authorization
+      name: app-update-signing
     runs-on: windows-2025
-    timeout-minutes: 15
+    timeout-minutes: 20
     permissions:
       contents: write
     outputs:
       published_sha: ${{ steps.sign.outputs.published_sha }}
       revision: ${{ steps.sign.outputs.revision }}
-      status: ${{ steps.sign.outputs.status }}
+      target_version: ${{ steps.sign.outputs.target_version }}
       max_not_after: ${{ steps.sign.outputs.max_not_after }}
-      baseline_parent_at_sign: ${{ steps.sign.outputs.baseline_parent_at_sign }}
     steps:
-      - name: Check out source from main
+      - name: Check out triggering commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
@@ -455,104 +415,90 @@ jobs:
           name: app-update-feed-cli
           path: ${{ runner.temp }}/cli
 
-      - name: Re-verify current head and sign with authorization key
+      - name: Re-check baseline, sign, verify and publish non-force
         id: sign
         shell: bash
         env:
-          BROWSER_HARBOR_APP_UPDATE_AUTHORIZATION_SIGNING_KEY: ${{ secrets.BROWSER_HARBOR_APP_UPDATE_AUTHORIZATION_SIGNING_KEY }}
+          BROWSER_HARBOR_APP_UPDATE_SIGNING_KEY: ${{ secrets.BROWSER_HARBOR_APP_UPDATE_SIGNING_KEY }}
           GITHUB_TOKEN: ${{ github.token }}
           GH_REPO: ${{ github.repository }}
-          OPERATION: ${{ needs.prepare-manual.outputs.operation }}
-          TAG: ${{ needs.prepare-manual.outputs.tag }}
-          ASSET_NAME: ${{ needs.prepare-manual.outputs.asset_name }}
-          ASSET_SIZE: ${{ needs.prepare-manual.outputs.asset_size }}
-          ASSET_SHA256: ${{ needs.prepare-manual.outputs.asset_sha256 }}
-          TARGET_REVISION: ${{ needs.prepare-manual.outputs.target_revision }}
-          LIFETIME_DAYS: ${{ needs.prepare-manual.outputs.max_lifetime_days }}
-          DISABLE_FLOOR: ${{ needs.prepare-manual.outputs.disable_floor_version }}
-          BASELINE_PARENT: ${{ needs.prepare-manual.outputs.baseline_parent }}
-          BASELINE_AUTH_REVISION: ${{ needs.prepare-manual.outputs.baseline_auth_revision }}
-          BASELINE_AUTH_DIGEST: ${{ needs.prepare-manual.outputs.baseline_auth_digest }}
-          TAG_COMMIT: ${{ needs.prepare-manual.outputs.tag_commit }}
-          AUTH_PUB: ${{ needs.build-cli.outputs.auth_pub_key }}
-          LEASE_PUB: ${{ needs.build-cli.outputs.lease_pub_key }}
+          OPERATION: ${{ needs.prepare.outputs.operation }}
+          TAG: ${{ needs.prepare.outputs.tag }}
+          ASSET_NAME: ${{ needs.prepare.outputs.asset_name }}
+          ASSET_SIZE: ${{ needs.prepare.outputs.asset_size }}
+          ASSET_SHA256: ${{ needs.prepare.outputs.asset_sha256 }}
+          TARGET_REVISION: ${{ needs.prepare.outputs.target_revision }}
+          LIFETIME_DAYS: ${{ needs.prepare.outputs.lifetime_days }}
+          DISABLE_FLOOR: ${{ needs.prepare.outputs.disable_floor }}
+          BASELINE_PARENT: ${{ needs.prepare.outputs.baseline_parent }}
+          BASELINE_REVISION: ${{ needs.prepare.outputs.baseline_revision }}
+          AUTH_PUB: ${{ needs.prepare.outputs.auth_pub }}
         run: |
           set -euo pipefail
-          signing_key="${BROWSER_HARBOR_APP_UPDATE_AUTHORIZATION_SIGNING_KEY:-}"
-          unset BROWSER_HARBOR_APP_UPDATE_AUTHORIZATION_SIGNING_KEY
+          signing_key="${BROWSER_HARBOR_APP_UPDATE_SIGNING_KEY:-}"
+          unset BROWSER_HARBOR_APP_UPDATE_SIGNING_KEY
           if [[ -z "${signing_key}" ]]; then
-            echo "::error title=Missing authorization signing key::Configure BROWSER_HARBOR_APP_UPDATE_AUTHORIZATION_SIGNING_KEY in environment app-update-authorization."
+            echo "::error title=Missing signing key::Configure BROWSER_HARBOR_APP_UPDATE_SIGNING_KEY in environment app-update-signing."
             exit 1
           fi
-
           cd "${RUNNER_TEMP}/cli"
           sha256sum -c app_update_feed.sha256
           chmod 0755 app_update_feed.exe
           cli="${RUNNER_TEMP}/cli/app_update_feed.exe"
           cd "${GITHUB_WORKSPACE}"
 
-          work="${RUNNER_TEMP}/sign-auth"
+          work="${RUNNER_TEMP}/sign"
           mkdir -p "$work"
           now="$(date -u +%s)"
-
-          # Re-read the actual current GitHub app-update-live head after approval.
-          # If only the lease advanced while awaiting approval, continue using the
-          # latest head; if the authorization revision/envelope changed, refuse.
-          credential_file="${RUNNER_TEMP}/github-auth-credentials"
+          credential_file="${RUNNER_TEMP}/github-app-update-credentials"
           trap 'rm -f "${credential_file}"' EXIT
           git config --global credential.helper "store --file=${credential_file}"
           printf 'protocol=https\nhost=github.com\nusername=x-access-token\npassword=%s\n\n' \
             "${GITHUB_TOKEN}" | git credential approve
           remote_url="https://github.com/${GH_REPO}.git"
-          current_parent="none"
-          prev_feed_arg=()
+
           set +e
           git ls-remote --exit-code "${remote_url}" "refs/heads/app-update-live" > "${work}/ls-remote.txt" 2> "${work}/ls-remote.err"
-          ls_remote_rc=$?
+          ls_rc=$?
           set -e
-          if (( ls_remote_rc == 0 )); then
+          current_parent="none"
+          prev_feed_arg=()
+          if (( ls_rc == 0 )); then
             current_parent="$(awk 'NR==1 {print $1}' "${work}/ls-remote.txt")"
-            git init -q "${work}/head-repo"
-            git -C "${work}/head-repo" fetch -q --depth=1 "${remote_url}" "refs/heads/app-update-live"
-            git -C "${work}/head-repo" show "FETCH_HEAD:assets/app-update.json" > "${work}/current-feed.json"
-            current_info="$(bash scripts/app-update/feed-ops.sh inspect-feed --feed "${work}/current-feed.json")"
-            cur_rev="$(awk -F= '$1=="revision"{print $2}' <<< "$current_info")"
-            cur_digest="$(awk -F= '$1=="auth_digest"{print $2}' <<< "$current_info")"
-            if [[ "${BASELINE_PARENT}" == "none" ]]; then
-              echo "::error title=Feed created during approval::app-update-live appeared while awaiting approval; re-run and re-approve."
+            if [[ "${current_parent}" != "${BASELINE_PARENT}" ]]; then
+              echo "::error title=Feed changed after approval::Head moved from ${BASELINE_PARENT} to ${current_parent}; re-run and re-approve."
               exit 1
             fi
-            if [[ "${cur_rev}" != "${BASELINE_AUTH_REVISION}" || "${cur_digest}" != "${BASELINE_AUTH_DIGEST}" ]]; then
-              echo "::error title=Authorization changed during approval::Current authorization revision=${cur_rev} no longer matches approved baseline revision=${BASELINE_AUTH_REVISION}; re-approval required."
+            git init -q "${work}/repo"
+            git -C "${work}/repo" fetch -q --depth=1 "${remote_url}" "refs/heads/app-update-live"
+            git -C "${work}/repo" show "FETCH_HEAD:assets/app-update.json" > "${work}/current-feed.json"
+            current_revision="$(bash scripts/app-update/feed-ops.sh inspect-feed --feed "${work}/current-feed.json" | awk -F= '$1=="revision"{print $2}')"
+            if [[ "${current_revision}" != "${BASELINE_REVISION}" ]]; then
+              echo "::error title=Authorization changed after approval::Revision moved from ${BASELINE_REVISION} to ${current_revision}; re-approval required."
               exit 1
             fi
             prev_feed_arg=(--previous-feed "${work}/current-feed.json")
-          elif (( ls_remote_rc == 2 )); then
+          elif (( ls_rc == 2 )); then
             if [[ "${BASELINE_PARENT}" != "none" ]]; then
               echo "::error title=Feed branch missing::app-update-live disappeared during approval."
               exit 1
             fi
           else
             cat "${work}/ls-remote.err" >&2 || true
-            echo "::error title=Cannot read feed branch::git ls-remote failed with exit code ${ls_remote_rc}; approval pauses without interpreting it as an empty feed."
+            echo "::error title=Cannot read feed branch::git ls-remote failed with exit code ${ls_rc}."
             exit 1
           fi
 
+          target_version="disabled"
+          max_not_after=""
           if [[ "${OPERATION}" == "authorize" ]]; then
-            # Re-fetch canonical GitHub EXE bytes and verify exact approved size & SHA-256.
             mkdir -p "${work}/artifact"
             exe_path="${work}/artifact/${ASSET_NAME}"
             curl --silent --show-error --fail --location --proto '=https' --max-time 120 \
-              "https://github.com/${GH_REPO}/releases/download/${TAG}/${ASSET_NAME}" \
-              --output "${exe_path}"
-            bash scripts/app-update/feed-ops.sh verify-artifact \
-              --tag "${TAG}" \
-              --artifact "${exe_path}" \
-              --expected-size "${ASSET_SIZE}" \
-              --expected-sha256 "${ASSET_SHA256}" >/dev/null
-
+              "https://github.com/${GH_REPO}/releases/download/${TAG}/${ASSET_NAME}" --output "${exe_path}"
+            bash scripts/app-update/feed-ops.sh verify-artifact --tag "${TAG}" --artifact "${exe_path}" --expected-size "${ASSET_SIZE}" --expected-sha256 "${ASSET_SHA256}" >/dev/null
             max_not_after="$((now + LIFETIME_DAYS * 86400))"
-            BROWSER_HARBOR_APP_UPDATE_AUTHORIZATION_SIGNING_KEY="${signing_key}" "${cli}" authorize \
+            BROWSER_HARBOR_APP_UPDATE_SIGNING_KEY="${signing_key}" "${cli}" authorize \
               --artifact "${exe_path}" \
               --version "${TAG}" \
               --revision "${TARGET_REVISION}" \
@@ -560,258 +506,68 @@ jobs:
               --max-not-after "${max_not_after}" \
               --sha256 "${ASSET_SHA256}" \
               --minimum-revision "${TARGET_REVISION}" \
-              "${prev_feed_arg[@]}" \
-              > "${work}/unsigned-lease-feed.json"
-
-            # Verify authorization signature without private key.
-            "${cli}" verify \
-              --feed "${work}/unsigned-lease-feed.json" \
-              --authorization-public-key "${AUTH_PUB}" \
-              --lease-public-key "${LEASE_PUB}" \
-              --now "${now}" >/dev/null
-
-            # Hand off signed authorization (public data only) to lease job;
-            # main feed is NOT updated until initial lease is also signed & verified.
-            mkdir -p "${RUNNER_TEMP}/pending-auth"
-            cp "${work}/unsigned-lease-feed.json" "${RUNNER_TEMP}/pending-auth/authorization-only.json"
-            (cd "${RUNNER_TEMP}/pending-auth" && sha256sum authorization-only.json > authorization-only.sha256)
-
-            {
-              printf 'published_sha=\n'
-              printf 'revision=%s\n' "${TARGET_REVISION}"
-              printf 'status=enabled\n'
-              printf 'max_not_after=%s\n' "${max_not_after}"
-              printf 'baseline_parent_at_sign=%s\n' "${current_parent}"
-            } >> "$GITHUB_OUTPUT"
+              "${prev_feed_arg[@]}" > "${work}/feed.json"
+            "$cli" verify --feed "${work}/feed.json" --public-key "${AUTH_PUB}" --now "${now}" >/dev/null
+            subject="chore(app-update): authorize ${TAG} (rev ${TARGET_REVISION})"
+            trailers="$(printf 'Authorization-Revision: %s\nAuthorization-Version: %s\nAuthorization-Artifact: %s\nAuthorization-Sha256: %s' \
+              "${TARGET_REVISION}" "${TAG}" "${ASSET_NAME}" "${ASSET_SHA256}")"
+            target_version="${TAG}"
           else
-            # disable: sign withdrawal and publish immediately (no lease required).
+            if [[ "${BASELINE_PARENT}" == "none" ]]; then
+              echo "::error title=No feed to disable::app-update-live does not exist."
+              exit 1
+            fi
             floor_args=()
             if [[ -n "${DISABLE_FLOOR}" ]]; then
               floor_args=(--floor "${DISABLE_FLOOR}")
             fi
-            BROWSER_HARBOR_APP_UPDATE_AUTHORIZATION_SIGNING_KEY="${signing_key}" "${cli}" disable \
+            BROWSER_HARBOR_APP_UPDATE_SIGNING_KEY="${signing_key}" "${cli}" disable \
               --feed "${work}/current-feed.json" \
               --revision "${TARGET_REVISION}" \
               --issued-at "${now}" \
-              "${floor_args[@]}" \
-              > "${work}/disabled-feed.json"
-
-            trailers="$(printf 'Authorization-Revision: %s\nAuthorization-Status: disabled\nWorkflow-Run-Id: %s' \
-              "${TARGET_REVISION}" "${GITHUB_RUN_ID}")"
-            pub_out="$(bash scripts/app-update/feed-ops.sh publish-feed \
-              --remote "${remote_url}" \
-              --feed "${work}/disabled-feed.json" \
-              --cli "${cli}" \
-              --authorization-public-key "${AUTH_PUB}" \
-              --lease-public-key "${LEASE_PUB}" \
-              --now "${now}" \
-              --expected-parent "${current_parent}" \
-              --expected-auth-revision "${BASELINE_AUTH_REVISION}" \
-              --expected-auth-digest "${BASELINE_AUTH_DIGEST}" \
-              --allow-lease-only-advance true \
-              --require-lease false \
-              --subject "chore(app-update): disable self-update (rev ${TARGET_REVISION})" \
-              --trailers "${trailers}")"
-            published_sha="$(awk -F= '$1=="published_sha"{print $2}' <<< "$pub_out")"
-            {
-              printf 'published_sha=%s\n' "${published_sha}"
-              printf 'revision=%s\n' "${TARGET_REVISION}"
-              printf 'status=disabled\n'
-              printf 'max_not_after=\n'
-              printf 'baseline_parent_at_sign=%s\n' "${current_parent}"
-            } >> "$GITHUB_OUTPUT"
+              "${floor_args[@]}" > "${work}/feed.json"
+            "$cli" verify --feed "${work}/feed.json" --public-key "${AUTH_PUB}" --now "${now}" >/dev/null
+            subject="chore(app-update): disable self-update (rev ${TARGET_REVISION})"
+            trailers="$(printf 'Authorization-Revision: %s\nAuthorization-Status: disabled' "${TARGET_REVISION}")"
           fi
-
-      - name: Upload signed authorization envelope for initial lease job
-        if: needs.prepare-manual.outputs.operation == 'authorize'
-        uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02 # v4.6.2
-        with:
-          name: app-update-pending-authorization
-          path: |
-            ${{ runner.temp }}/pending-auth/authorization-only.json
-            ${{ runner.temp }}/pending-auth/authorization-only.sha256
-          retention-days: 1
-          if-no-files-found: error
-
-  # ---------------------------------------------------------------------------
-  # 3b. Mint initial lease for a newly approved manual authorization & publish.
-  #     Holds ONLY BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY.
-  #     Publishes ONLY after both signatures verify strictly together.
-  # ---------------------------------------------------------------------------
-  authorize-initial-lease:
-    name: Sign initial lease and publish authorized feed
-    needs: [build-cli, prepare-manual, sign-authorization]
-    if: >-
-      needs.build-cli.outputs.ref_ok == 'true' &&
-      needs.prepare-manual.outputs.operation == 'authorize'
-    environment:
-      name: app-update-lease
-    runs-on: windows-2025
-    timeout-minutes: 15
-    permissions:
-      contents: write
-    outputs:
-      published_sha: ${{ steps.publish.outputs.published_sha }}
-      revision: ${{ steps.publish.outputs.revision }}
-      lease_sequence: ${{ steps.publish.outputs.lease_sequence }}
-      lease_expires_at: ${{ steps.publish.outputs.lease_expires_at }}
-      max_not_after: ${{ steps.publish.outputs.max_not_after }}
-    steps:
-      - name: Check out source from main
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Download built CLI
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: app-update-feed-cli
-          path: ${{ runner.temp }}/cli
-
-      - name: Download signed authorization envelope
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: app-update-pending-authorization
-          path: ${{ runner.temp }}/pending-auth
-
-      - name: Sign initial lease, verify dual signatures, and publish non-force
-        id: publish
-        shell: bash
-        env:
-          BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY: ${{ secrets.BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          TAG: ${{ needs.prepare-manual.outputs.tag }}
-          ASSET_NAME: ${{ needs.prepare-manual.outputs.asset_name }}
-          ASSET_SHA256: ${{ needs.prepare-manual.outputs.asset_sha256 }}
-          TAG_COMMIT: ${{ needs.prepare-manual.outputs.tag_commit }}
-          TARGET_REVISION: ${{ needs.sign-authorization.outputs.revision }}
-          BASELINE_PARENT: ${{ needs.sign-authorization.outputs.baseline_parent_at_sign }}
-          BASELINE_AUTH_REVISION: ${{ needs.prepare-manual.outputs.baseline_auth_revision }}
-          BASELINE_AUTH_DIGEST: ${{ needs.prepare-manual.outputs.baseline_auth_digest }}
-          AUTH_PUB: ${{ needs.build-cli.outputs.auth_pub_key }}
-          LEASE_PUB: ${{ needs.build-cli.outputs.lease_pub_key }}
-        run: |
-          set -euo pipefail
-          lease_signing_key="${BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY:-}"
-          unset BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY
-          if [[ -z "${lease_signing_key}" ]]; then
-            echo "::error title=Missing lease signing key::Configure BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY in environment app-update-lease."
-            exit 1
-          fi
-
-          cd "${RUNNER_TEMP}/cli"
-          sha256sum -c app_update_feed.sha256
-          chmod 0755 app_update_feed.exe
-          cli="${RUNNER_TEMP}/cli/app_update_feed.exe"
-          cd "${RUNNER_TEMP}/pending-auth"
-          sha256sum -c authorization-only.sha256
-          cd "${GITHUB_WORKSPACE}"
-
-          work="${RUNNER_TEMP}/initial-lease"
-          mkdir -p "$work"
-          now="$(date -u +%s)"
-
-          # Verify the pending authorization envelope matches the approved outputs
-          # before minting the initial lease.
-          pending_verify="$("${cli}" verify \
-            --feed "${RUNNER_TEMP}/pending-auth/authorization-only.json" \
-            --authorization-public-key "${AUTH_PUB}" \
-            --lease-public-key "${LEASE_PUB}" \
-            --now "${now}")"
-          pending_rev="$(tr ' ' '\n' <<< "$pending_verify" | awk -F= '$1=="revision"{print $2}')"
-          pending_art="$(tr ' ' '\n' <<< "$pending_verify" | awk -F= '$1=="artifact"{print $2}')"
-          pending_sha="$(tr ' ' '\n' <<< "$pending_verify" | awk -F= '$1=="sha256"{print $2}')"
-          if [[ "${pending_rev}" != "${TARGET_REVISION}" || "${pending_art}" != "${ASSET_NAME}" || "${pending_sha}" != "${ASSET_SHA256}" ]]; then
-            echo "::error title=Pending authorization mismatch::Artifact does not match approved revision/asset/sha256."
-            exit 1
-          fi
-
-          BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY="${lease_signing_key}" "${cli}" renew \
-            --feed "${RUNNER_TEMP}/pending-auth/authorization-only.json" \
-            --authorization-public-key "${AUTH_PUB}" \
-            --lease-public-key "${LEASE_PUB}" \
-            --now "${now}" \
-            > "${work}/complete-feed.json"
-
-          verify_out="$("${cli}" verify \
-            --feed "${work}/complete-feed.json" \
-            --authorization-public-key "${AUTH_PUB}" \
-            --lease-public-key "${LEASE_PUB}" \
-            --now "${now}")"
-
-          lease_seq="$(tr ' ' '\n' <<< "$verify_out" | awk -F= '$1=="leaseSequence"{print $2}')"
-          lease_exp="$(tr ' ' '\n' <<< "$verify_out" | awk -F= '$1=="leaseExpiresAt"{print $2}')"
-          max_not_after="$(tr ' ' '\n' <<< "$verify_out" | awk -F= '$1=="maxNotAfter"{print $2}')"
-
-          credential_file="${RUNNER_TEMP}/github-lease-credentials"
-          trap 'rm -f "${credential_file}"' EXIT
-          git config --global credential.helper "store --file=${credential_file}"
-          printf 'protocol=https\nhost=github.com\nusername=x-access-token\npassword=%s\n\n' \
-            "${GITHUB_TOKEN}" | git credential approve
-          remote_url="https://github.com/${GH_REPO}.git"
-          trailers="$(printf 'Authorization-Revision: %s\nAuthorization-Version: %s\nAuthorization-Artifact: %s\nAuthorization-Sha256: %s\nTag-Commit: %s\nLease-Sequence: %s\nWorkflow-Run-Id: %s' \
-            "${TARGET_REVISION}" "${TAG}" "${ASSET_NAME}" "${ASSET_SHA256}" "${TAG_COMMIT}" "${lease_seq}" "${GITHUB_RUN_ID}")"
 
           pub_out="$(bash scripts/app-update/feed-ops.sh publish-feed \
             --remote "${remote_url}" \
-            --feed "${work}/complete-feed.json" \
+            --feed "${work}/feed.json" \
             --cli "${cli}" \
-            --authorization-public-key "${AUTH_PUB}" \
-            --lease-public-key "${LEASE_PUB}" \
+            --public-key "${AUTH_PUB}" \
             --now "${now}" \
             --expected-parent "${BASELINE_PARENT}" \
-            --expected-auth-revision "${BASELINE_AUTH_REVISION}" \
-            --expected-auth-digest "${BASELINE_AUTH_DIGEST}" \
-            --allow-lease-only-advance true \
-            --require-lease true \
-            --subject "chore(app-update): authorize ${TAG} (rev ${TARGET_REVISION})" \
+            --expected-auth-revision "${BASELINE_REVISION}" \
+            --subject "${subject}" \
             --trailers "${trailers}")"
-
           published_sha="$(awk -F= '$1=="published_sha"{print $2}' <<< "$pub_out")"
+          revision="$(awk -F= '$1=="revision"{print $2}' <<< "$pub_out")"
           {
             printf 'published_sha=%s\n' "${published_sha}"
-            printf 'revision=%s\n' "${TARGET_REVISION}"
-            printf 'lease_sequence=%s\n' "${lease_seq}"
-            printf 'lease_expires_at=%s\n' "${lease_exp}"
+            printf 'revision=%s\n' "${revision}"
+            printf 'target_version=%s\n' "${target_version}"
             printf 'max_not_after=%s\n' "${max_not_after}"
           } >> "$GITHUB_OUTPUT"
 
-  # ---------------------------------------------------------------------------
-  # 4. Daily / manual lease renewal (03:17 UTC or manual operation=renew).
-  #    Holds ONLY BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY.
-  #    Never mints a new authorization revision, never changes artifact hash,
-  #    never re-enables disabled/expired feeds, and checks provenance +
-  #    canonical GitHub asset bytes before signing.
-  # ---------------------------------------------------------------------------
-  renew-lease:
-    name: Check expiry and renew lease if due
-    needs: build-cli
+  mirror:
+    name: Mirror canonical feed to Gitee and verify both sites
+    needs: [prepare, sign-publish]
     if: >-
-      needs.build-cli.outputs.ref_ok == 'true' &&
-      needs.build-cli.outputs.keys_configured == 'true' &&
-      needs.build-cli.outputs.operation == 'renew'
-    environment:
-      name: app-update-lease
+      always() &&
+      needs.prepare.result == 'success' &&
+      needs.prepare.outputs.enabled == 'true' &&
+      (
+        needs.prepare.outputs.operation == 'mirror' ||
+        (needs.prepare.outputs.operation == 'authorize' && needs.sign-publish.result == 'success') ||
+        (needs.prepare.outputs.operation == 'disable' && needs.sign-publish.result == 'success')
+      )
     runs-on: windows-2025
     timeout-minutes: 15
     permissions:
-      contents: write
-    outputs:
-      published_sha: ${{ steps.renew.outputs.published_sha }}
-      renewed: ${{ steps.renew.outputs.renewed }}
-      reason: ${{ steps.renew.outputs.reason }}
-      status: ${{ steps.renew.outputs.status }}
-      revision: ${{ steps.renew.outputs.revision }}
-      version: ${{ steps.renew.outputs.version }}
-      lease_sequence: ${{ steps.renew.outputs.lease_sequence }}
-      lease_expires_at: ${{ steps.renew.outputs.lease_expires_at }}
-      max_not_after: ${{ steps.renew.outputs.max_not_after }}
-      warn_72h: ${{ steps.renew.outputs.warn_72h }}
+      contents: read
     steps:
-      - name: Check out source from main
+      - name: Check out triggering commit
         uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
         with:
           ref: ${{ github.sha }}
@@ -824,15 +580,19 @@ jobs:
           name: app-update-feed-cli
           path: ${{ runner.temp }}/cli
 
-      - name: Verify provenance, cadence, and canonical GitHub EXE (no signing secret)
-        id: precheck
+      - name: Mirror canonical GitHub head and verify actual bytes on both sites
         shell: bash
         env:
-          GITHUB_TOKEN: ${{ github.token }}
+          GITEE_USERNAME: ${{ secrets.GITEE_USERNAME }}
+          GITEE_TOKEN: ${{ secrets.GITEE_TOKEN }}
           GH_REPO: ${{ github.repository }}
-          AUTH_PUB: ${{ needs.build-cli.outputs.auth_pub_key }}
-          LEASE_PUB: ${{ needs.build-cli.outputs.lease_pub_key }}
-          FORCE_RENEW: ${{ inputs.force_renew == true }}
+          AUTH_PUB: ${{ needs.prepare.outputs.auth_pub }}
+          OPERATION: ${{ needs.prepare.outputs.operation }}
+          PUBLISHED_SHA: ${{ needs.sign-publish.outputs.published_sha }}
+          REVISION: ${{ needs.sign-publish.outputs.revision }}
+          TARGET_VERSION: ${{ needs.sign-publish.outputs.target_version }}
+          MAX_NOT_AFTER: ${{ needs.sign-publish.outputs.max_not_after }}
+          GIT_TERMINAL_PROMPT: "0"
         run: |
           set -euo pipefail
           cd "${RUNNER_TEMP}/cli"
@@ -841,470 +601,89 @@ jobs:
           cli="${RUNNER_TEMP}/cli/app_update_feed.exe"
           cd "${GITHUB_WORKSPACE}"
 
-          work="${RUNNER_TEMP}/renew"
-          mkdir -p "$work"
-          now="$(date -u +%s)"
-          remote_url="https://github.com/${GH_REPO}.git"
-
+          gh_remote="https://github.com/${GH_REPO}.git"
+          gitee_remote="https://gitee.com/MagicCube99/browser-harbor.git"
           set +e
-          git ls-remote --exit-code "${remote_url}" "refs/heads/app-update-live" > "${work}/ls-remote.txt" 2> "${work}/ls-remote.err"
-          ls_remote_rc=$?
+          git ls-remote --exit-code "${gh_remote}" "refs/heads/app-update-live" > "${RUNNER_TEMP}/mirror-ls-remote.txt" 2> "${RUNNER_TEMP}/mirror-ls-remote.err"
+          ls_rc=$?
           set -e
-          if (( ls_remote_rc == 2 )); then
-            echo "::notice title=No active feed::app-update-live does not exist yet; nothing to renew."
-            {
-              printf 'parent_sha=\nshould_renew=false\nreason=no_feed_branch\nstatus=absent\n'
-              printf 'revision=0\nversion=none\nlease_sequence=none\nlease_expires_at=none\nmax_not_after=none\nwarn_72h=false\nnow=%s\n' "${now}"
-            } >> "$GITHUB_OUTPUT"
+          if (( ls_rc == 2 )); then
+            echo "::notice title=No active feed::app-update-live does not exist yet; nothing to mirror."
             exit 0
-          elif (( ls_remote_rc != 0 )); then
-            cat "${work}/ls-remote.err" >&2 || true
-            echo "::error title=Cannot read feed branch::git ls-remote failed with exit code ${ls_remote_rc}; renewal aborted instead of treating the feed as absent."
+          elif (( ls_rc != 0 )); then
+            cat "${RUNNER_TEMP}/mirror-ls-remote.err" >&2 || true
+            echo "::error title=Cannot read canonical feed branch::git ls-remote failed with exit code ${ls_rc}."
+            exit 1
+          fi
+          if [[ -z "${GITEE_USERNAME:-}" || -z "${GITEE_TOKEN:-}" ]]; then
+            echo "::error title=Missing Gitee credentials::GITEE_USERNAME and GITEE_TOKEN secrets are required to mirror app-update-live."
             exit 1
           fi
 
-          # Fetch full first-parent history of app-update-live to verify provenance.
-          git init -q "${work}/feed-repo"
-          git -C "${work}/feed-repo" fetch -q "${remote_url}" "refs/heads/app-update-live:refs/heads/app-update-live"
-          parent_sha="$(git -C "${work}/feed-repo" rev-parse refs/heads/app-update-live)"
-          git -C "${work}/feed-repo" show "${parent_sha}:assets/app-update.json" > "${work}/current-feed.json"
-
-          # Check current state and renewal cadence.
-          set +e
-          win_out="$(bash scripts/app-update/feed-ops.sh check-renewal-window \
-            --cli "${cli}" \
-            --feed "${work}/current-feed.json" \
-            --authorization-public-key "${AUTH_PUB}" \
-            --lease-public-key "${LEASE_PUB}" \
-            --now "${now}" \
-            --force "${FORCE_RENEW}" 2>"${work}/win.err")"
-          win_rc=$?
-          set -e
-
-          if (( win_rc != 0 )); then
-            cat "${work}/win.err" >&2
-            echo "::error title=Feed verification failed during renewal::Current app-update-live feed is invalid or cannot be verified. Check manually."
-            exit 1
-          fi
-
-          status="$(awk -F= '$1=="status"{print $2}' <<< "$win_out")"
-          revision="$(awk -F= '$1=="revision"{print $2}' <<< "$win_out")"
-          should_renew="$(awk -F= '$1=="should_renew"{print $2}' <<< "$win_out")"
-          reason="$(awk -F= '$1=="reason"{print $2}' <<< "$win_out")"
-          warn_72h="$(awk -F= '$1=="warn_72h"{print $2}' <<< "$win_out")"
-          max_not_after="$(awk -F= '$1=="max_not_after"{print $2}' <<< "$win_out")"
-          lease_seq="$(awk -F= '$1=="lease_sequence"{print $2}' <<< "$win_out")"
-          lease_exp="$(awk -F= '$1=="lease_expires_at"{print $2}' <<< "$win_out")"
-          artifact="$(awk -F= '$1=="artifact"{print $2}' <<< "$win_out")"
-          size="$(awk -F= '$1=="size"{print $2}' <<< "$win_out")"
-          sha256="$(awk -F= '$1=="sha256"{print $2}' <<< "$win_out")"
-          version="none"
-          if [[ -n "${artifact}" ]]; then
-            bare="${artifact#BrowserHarbor-}"
-            bare="${bare%-x64.exe}"
-            version="v${bare}"
-          fi
-
-          if [[ "${warn_72h}" == "true" ]]; then
-            echo "::warning title=App update expiry within 72 hours::Authorization rev=${revision} (maxNotAfter=${max_not_after}) or lease seq=${lease_seq} (expiresAt=${lease_exp}) is within 72 hours of expiry."
-          fi
-
-          if [[ "${reason}" == "authorization_expired" ]]; then
-            echo "::error title=Authorization hard cap reached::Authorization rev=${revision} (maxNotAfter=${max_not_after}) has expired; manual re-authorization is required to continue in-app updates."
-            exit 1
-          fi
-
-          if [[ "${should_renew}" == "true" ]]; then
-            # 1. Verify provenance on protected app-update-live history.
-            bash scripts/app-update/feed-ops.sh check-provenance \
-              --repo "${work}/feed-repo" \
-              --ref refs/heads/app-update-live \
-              --cli "${cli}" \
-              --authorization-public-key "${AUTH_PUB}" \
-              --lease-public-key "${LEASE_PUB}" \
-              --now "${now}" >/dev/null
-
-            # 2. Verify canonical GitHub Release EXE bytes still exist and match exact size + SHA-256.
-            mkdir -p "${work}/artifact"
-            exe_path="${work}/artifact/${artifact}"
-            curl --silent --show-error --fail --location --proto '=https' --max-time 120 \
-              "https://github.com/${GH_REPO}/releases/download/${version}/${artifact}" \
-              --output "${exe_path}"
-            bash scripts/app-update/feed-ops.sh verify-artifact \
-              --tag "${version}" \
-              --artifact "${exe_path}" \
-              --expected-size "${size}" \
-              --expected-sha256 "${sha256}" >/dev/null
-          else
-            echo "::notice title=Renewal not needed::status=${status} revision=${revision} reason=${reason}"
-          fi
-
-          {
-            printf 'parent_sha=%s\n' "${parent_sha}"
-            printf 'should_renew=%s\n' "${should_renew}"
-            printf 'reason=%s\n' "${reason}"
-            printf 'status=%s\n' "${status}"
-            printf 'revision=%s\n' "${revision}"
-            printf 'version=%s\n' "${version}"
-            printf 'lease_sequence=%s\n' "${lease_seq:-none}"
-            printf 'lease_expires_at=%s\n' "${lease_exp:-none}"
-            printf 'max_not_after=%s\n' "${max_not_after:-none}"
-            printf 'warn_72h=%s\n' "${warn_72h}"
-            printf 'now=%s\n' "${now}"
-          } >> "$GITHUB_OUTPUT"
-
-      - name: Sign renewed lease and publish non-force (lease key only)
-        id: renew
-        shell: bash
-        env:
-          BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY: ${{ secrets.BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY }}
-          GITHUB_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          AUTH_PUB: ${{ needs.build-cli.outputs.auth_pub_key }}
-          LEASE_PUB: ${{ needs.build-cli.outputs.lease_pub_key }}
-          SHOULD_RENEW: ${{ steps.precheck.outputs.should_renew }}
-          PARENT_SHA: ${{ steps.precheck.outputs.parent_sha }}
-          REASON: ${{ steps.precheck.outputs.reason }}
-          STATUS: ${{ steps.precheck.outputs.status }}
-          REVISION: ${{ steps.precheck.outputs.revision }}
-          VERSION: ${{ steps.precheck.outputs.version }}
-          LEASE_SEQ: ${{ steps.precheck.outputs.lease_sequence }}
-          LEASE_EXP: ${{ steps.precheck.outputs.lease_expires_at }}
-          MAX_NOT_AFTER: ${{ steps.precheck.outputs.max_not_after }}
-          WARN_72H: ${{ steps.precheck.outputs.warn_72h }}
-          NOW_TS: ${{ steps.precheck.outputs.now }}
-        run: |
-          set -euo pipefail
-          lease_signing_key="${BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY:-}"
-          unset BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY
-          if [[ "${SHOULD_RENEW}" != "true" ]]; then
-            {
-              printf 'published_sha=%s\n' "${PARENT_SHA}"
-              printf 'renewed=false\n'
-              printf 'reason=%s\n' "${REASON}"
-              printf 'status=%s\n' "${STATUS}"
-              printf 'revision=%s\n' "${REVISION}"
-              printf 'version=%s\n' "${VERSION}"
-              printf 'lease_sequence=%s\n' "${LEASE_SEQ}"
-              printf 'lease_expires_at=%s\n' "${LEASE_EXP}"
-              printf 'max_not_after=%s\n' "${MAX_NOT_AFTER}"
-              printf 'warn_72h=%s\n' "${WARN_72H}"
-            } >> "$GITHUB_OUTPUT"
-            exit 0
-          fi
-
-          if [[ -z "${lease_signing_key}" ]]; then
-            echo "::error title=Missing lease signing key::Configure BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY in environment app-update-lease."
-            exit 1
-          fi
-
-          cli="${RUNNER_TEMP}/cli/app_update_feed.exe"
-          work="${RUNNER_TEMP}/renew"
-
-          credential_file="${RUNNER_TEMP}/github-renew-credentials"
+          credential_file="${RUNNER_TEMP}/gitee-app-update-credentials"
           trap 'rm -f "${credential_file}"' EXIT
           git config --global credential.helper "store --file=${credential_file}"
-          printf 'protocol=https\nhost=github.com\nusername=x-access-token\npassword=%s\n\n' \
-            "${GITHUB_TOKEN}" | git credential approve
-          remote_url="https://github.com/${GH_REPO}.git"
-
-          # Mint renewed lease (preserves exact authorization envelope bytes).
-          BROWSER_HARBOR_APP_UPDATE_LEASE_SIGNING_KEY="${lease_signing_key}" "${cli}" renew \
-            --feed "${work}/current-feed.json" \
-            --authorization-public-key "${AUTH_PUB}" \
-            --lease-public-key "${LEASE_PUB}" \
-            --now "${NOW_TS}" \
-            > "${work}/renewed-feed.json"
-
-          new_verify="$("${cli}" verify \
-            --feed "${work}/renewed-feed.json" \
-            --authorization-public-key "${AUTH_PUB}" \
-            --lease-public-key "${LEASE_PUB}" \
-            --now "${NOW_TS}")"
-          new_seq="$(tr ' ' '\n' <<< "$new_verify" | awk -F= '$1=="leaseSequence"{print $2}')"
-          new_exp="$(tr ' ' '\n' <<< "$new_verify" | awk -F= '$1=="leaseExpiresAt"{print $2}')"
-
-          # Publish strictly non-force against exact observed parent_sha.
-          # If a withdrawal or new authorization raced in, push/check fails and
-          # never overwrites the newer head.
-          trailers="$(printf 'Authorization-Revision: %s\nLease-Sequence: %s\nLease-Expires-At: %s\nWorkflow-Run-Id: %s' \
-            "${REVISION}" "${new_seq}" "${new_exp}" "${GITHUB_RUN_ID}")"
-          pub_out="$(bash scripts/app-update/feed-ops.sh publish-feed \
-            --remote "${remote_url}" \
-            --feed "${work}/renewed-feed.json" \
-            --cli "${cli}" \
-            --authorization-public-key "${AUTH_PUB}" \
-            --lease-public-key "${LEASE_PUB}" \
-            --now "${NOW_TS}" \
-            --expected-parent "${PARENT_SHA}" \
-            --allow-lease-only-advance false \
-            --require-lease true \
-            --subject "chore(app-update): renew lease rev ${REVISION} seq ${new_seq}" \
-            --trailers "${trailers}")"
-          published_sha="$(awk -F= '$1=="published_sha"{print $2}' <<< "$pub_out")"
-
-          # Re-evaluate 72h warning against renewed lease / authorization hard cap.
-          new_warn="false"
-          if (( (MAX_NOT_AFTER - NOW_TS) <= 72 * 3600 )) || (( (new_exp - NOW_TS) <= 72 * 3600 )); then
-            new_warn="true"
-            echo "::warning title=App update nearing hard cap::Authorization rev=${REVISION} expires at UTC ${MAX_NOT_AFTER}; schedule manual re-authorization."
-          fi
-
-          {
-            printf 'published_sha=%s\n' "${published_sha}"
-            printf 'renewed=true\n'
-            printf 'reason=%s\n' "${REASON}"
-            printf 'status=enabled\n'
-            printf 'revision=%s\n' "${REVISION}"
-            printf 'version=%s\n' "${VERSION}"
-            printf 'lease_sequence=%s\n' "${new_seq}"
-            printf 'lease_expires_at=%s\n' "${new_exp}"
-            printf 'max_not_after=%s\n' "${MAX_NOT_AFTER}"
-            printf 'warn_72h=%s\n' "${new_warn}"
-          } >> "$GITHUB_OUTPUT"
-
-  # ---------------------------------------------------------------------------
-  # 5. Trigger Gitee mirror + verify GitHub live URL and write final summary.
-  #    No signing secrets in this job.
-  #    Note: triggering the mirror workflow alone does NOT mark Gitee verified;
-  #    app-update-mirror.yml performs the Gitee push + dual-endpoint byte check.
-  # ---------------------------------------------------------------------------
-  dispatch-mirror-and-report:
-    name: Dispatch Gitee mirror and record summary
-    needs: [build-cli, prepare-manual, sign-authorization, authorize-initial-lease, renew-lease]
-    if: >-
-      always() &&
-      needs.build-cli.result == 'success' &&
-      (
-        needs.authorize-initial-lease.result == 'success' ||
-        (needs.prepare-manual.outputs.operation == 'disable' && needs.sign-authorization.result == 'success') ||
-        needs.renew-lease.result == 'success'
-      )
-    runs-on: windows-2025
-    timeout-minutes: 30
-    permissions:
-      contents: read
-      actions: write
-    steps:
-      - name: Check out source from main
-        uses: actions/checkout@fbc6f3992d24b796d5a048ff273f7fcc4a7b6c09 # v5.1.0
-        with:
-          ref: ${{ github.sha }}
-          fetch-depth: 1
-          persist-credentials: false
-
-      - name: Download built CLI
-        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093 # v4.3.0
-        with:
-          name: app-update-feed-cli
-          path: ${{ runner.temp }}/cli
-
-      - name: Verify live GitHub feed URL, dispatch mirror, and publish summary
-        shell: bash
-        env:
-          GH_TOKEN: ${{ github.token }}
-          GH_REPO: ${{ github.repository }}
-          OPERATION: ${{ needs.build-cli.outputs.operation }}
-          AUTH_PUB: ${{ needs.build-cli.outputs.auth_pub_key }}
-          LEASE_PUB: ${{ needs.build-cli.outputs.lease_pub_key }}
-          AUTH_PUB_SHA: ${{ needs.authorize-initial-lease.outputs.published_sha }}
-          DISABLE_PUB_SHA: ${{ needs.sign-authorization.outputs.published_sha }}
-          RENEW_PUB_SHA: ${{ needs.renew-lease.outputs.published_sha }}
-          RENEWED: ${{ needs.renew-lease.outputs.renewed }}
-          RENEW_REASON: ${{ needs.renew-lease.outputs.reason }}
-          RENEW_WARN_72H: ${{ needs.renew-lease.outputs.warn_72h }}
-          AUTH_TAG: ${{ needs.prepare-manual.outputs.tag }}
-          RENEW_VERSION: ${{ needs.renew-lease.outputs.version }}
-          AUTH_REV: ${{ needs.authorize-initial-lease.outputs.revision }}
-          DISABLE_REV: ${{ needs.sign-authorization.outputs.revision }}
-          RENEW_REV: ${{ needs.renew-lease.outputs.revision }}
-          AUTH_SEQ: ${{ needs.authorize-initial-lease.outputs.lease_sequence }}
-          RENEW_SEQ: ${{ needs.renew-lease.outputs.lease_sequence }}
-          AUTH_EXP: ${{ needs.authorize-initial-lease.outputs.lease_expires_at }}
-          RENEW_EXP: ${{ needs.renew-lease.outputs.lease_expires_at }}
-          AUTH_CAP: ${{ needs.authorize-initial-lease.outputs.max_not_after }}
-          RENEW_CAP: ${{ needs.renew-lease.outputs.max_not_after }}
-        run: |
-          set -euo pipefail
-          cd "${RUNNER_TEMP}/cli"
-          sha256sum -c app_update_feed.sha256
-          chmod 0755 app_update_feed.exe
-          cli="${RUNNER_TEMP}/cli/app_update_feed.exe"
-          cd "${GITHUB_WORKSPACE}"
-
+          printf 'protocol=https\nhost=gitee.com\nusername=%s\npassword=%s\n\n' \
+            "${GITEE_USERNAME}" "${GITEE_TOKEN}" | git credential approve
           now="$(date -u +%s)"
-          published="false"
-          published_sha=""
-          target_version="none"
-          revision="none"
-          lease_seq="none"
-          lease_exp="none"
-          max_not_after="none"
+          mirror_out="$(bash scripts/app-update/feed-ops.sh mirror-branch \
+            --source "${gh_remote}" \
+            --dest "${gitee_remote}" \
+            --cli "${cli}" \
+            --public-key "${AUTH_PUB}" \
+            --now "${now}")"
+          source_sha="$(awk -F= '$1=="source_sha"{print $2}' <<< "$mirror_out")"
+          dest_sha="$(awk -F= '$1=="dest_sha"{print $2}' <<< "$mirror_out")"
+          pushed="$(awk -F= '$1=="pushed"{print $2}' <<< "$mirror_out")"
 
-          case "${OPERATION}" in
-            authorize)
-              published="true"
-              published_sha="${AUTH_PUB_SHA}"
-              target_version="${AUTH_TAG}"
-              revision="${AUTH_REV}"
-              lease_seq="${AUTH_SEQ}"
-              lease_exp="${AUTH_EXP}"
-              max_not_after="${AUTH_CAP}"
-              ;;
-            disable)
-              published="true"
-              published_sha="${DISABLE_PUB_SHA}"
-              target_version="disabled"
-              revision="${DISABLE_REV}"
-              lease_seq="none"
-              lease_exp="none"
-              max_not_after="none"
-              ;;
-            renew)
-              published="${RENEWED}"
-              published_sha="${RENEW_PUB_SHA}"
-              target_version="${RENEW_VERSION}"
-              revision="${RENEW_REV}"
-              lease_seq="${RENEW_SEQ}"
-              lease_exp="${RENEW_EXP}"
-              max_not_after="${RENEW_CAP}"
-              ;;
-          esac
-
-          gh_verified="skipped"
-          mirror_dispatched="skipped"
-          if [[ -n "${published_sha}" ]]; then
-            # Fetch exact expected bytes from the published commit and verify the
-            # fixed client raw URL serves those exact bytes with valid signatures.
-            expected_feed="${RUNNER_TEMP}/expected-github-feed.json"
-            git init -q "${RUNNER_TEMP}/gh-check"
-            git -C "${RUNNER_TEMP}/gh-check" fetch -q --depth=1 "https://github.com/${GH_REPO}.git" "${published_sha}"
-            git -C "${RUNNER_TEMP}/gh-check" show "FETCH_HEAD:assets/app-update.json" > "${expected_feed}"
-            expected_sha="$(sha256sum "${expected_feed}" | awk '{print $1}')"
-
-            gh_feed="${RUNNER_TEMP}/github-live-feed.json"
-            gh_verified="failed"
-            for attempt in 1 2 3 4; do
-              if curl --silent --show-error --fail --proto '=https' --max-time 30 \
-                "https://raw.githubusercontent.com/${GH_REPO}/app-update-live/assets/app-update.json?verify=${GITHUB_RUN_ID}-${attempt}" \
-                --output "${gh_feed}"; then
-                actual_sha="$(sha256sum "${gh_feed}" | awk '{print $1}')"
-                if [[ "${actual_sha}" == "${expected_sha}" ]] && "${cli}" verify \
-                  --feed "${gh_feed}" \
-                  --authorization-public-key "${AUTH_PUB}" \
-                  --lease-public-key "${LEASE_PUB}" \
-                  --now "${now}" >/dev/null; then
-                  gh_verified="verified"
-                  break
-                fi
-              fi
-              sleep "$((attempt * 5))"
-            done
-          fi
-
-          mirror_status="skipped"
-          if [[ "${published}" == "true" ]]; then
-            mirror_status="failed"
-            before_id="$(gh run list --workflow app-update-mirror.yml \
-              --repo "${GH_REPO}" --branch main --limit 20 \
-              --json databaseId --jq '[.[].databaseId] | max // 0' 2>/dev/null || echo 0)"
-            [[ "${before_id:-0}" =~ ^[0-9]+$ ]] || before_id=0
-            dispatched="false"
-            for attempt in 1 2 3; do
-              if gh workflow run app-update-mirror.yml \
-                --repo "${GH_REPO}" \
-                --ref main; then
-                dispatched="true"
-                break
-              fi
-              sleep "$((attempt * 5))"
-            done
-            if [[ "${dispatched}" == "true" ]]; then
-              mirror_run_id=""
-              for poll in $(seq 1 24); do
-                latest_id="$(gh run list --workflow app-update-mirror.yml \
-                  --repo "${GH_REPO}" --branch main --limit 10 \
-                  --json databaseId --jq '[.[].databaseId] | max // 0' 2>/dev/null || echo 0)"
-                if [[ "${latest_id:-0}" =~ ^[0-9]+$ ]] && (( latest_id > before_id )); then
-                  mirror_run_id="${latest_id}"
-                  break
-                fi
-                sleep 5
-              done
-              if [[ -n "${mirror_run_id}" ]]; then
-                for poll in $(seq 1 300); do
-                  run_state="$(gh run view "${mirror_run_id}" --repo "${GH_REPO}" \
-                    --json status,conclusion \
-                    --jq '(.status // "") + " " + (.conclusion // "")' 2>/dev/null || echo "unknown unknown")"
-                  run_status="${run_state%% *}"
-                  run_conclusion="${run_state#* }"
-                  if [[ "${run_status}" == "completed" ]]; then
-                    if [[ "${run_conclusion}" == "success" ]]; then
-                      mirror_status="verified (run ${mirror_run_id})"
-                    else
-                      mirror_status="failed (run ${mirror_run_id}, ${run_conclusion:-unknown})"
-                    fi
-                    break
-                  fi
-                  sleep 5
-                done
-              else
-                mirror_status="dispatch-not-observed"
-              fi
-            else
-              mirror_status="dispatch-failed"
-            fi
-            if [[ "${mirror_status}" == "failed" ]]; then
-              mirror_status="failed (run did not complete in time)"
-            fi
-          fi
-
-          # On scheduled/manual no-op renewals with an existing feed, verify that
-          # Gitee currently serves the exact same bytes (read-only check; mirror
-          # writes remain confined to app-update-mirror.yml).
-          gitee_live_status="${mirror_status}"
-          if [[ "${published}" != "true" && -n "${published_sha}" ]]; then
-            gt_feed="${RUNNER_TEMP}/gitee-live-feed.json"
-            if curl --silent --show-error --fail --location --proto '=https' --max-time 30 \
-              "https://gitee.com/MagicCube99/browser-harbor/raw/app-update-live/assets/app-update.json?verify=${GITHUB_RUN_ID}" \
-              --output "${gt_feed}" \
-              && bash scripts/app-update/feed-ops.sh verify-mirror-bytes \
-                --expected "${expected_feed}" \
-                --github "${gh_feed}" \
-                --gitee "${gt_feed}" \
+          work="${RUNNER_TEMP}/verify-mirror"
+          mkdir -p "$work"
+          git init -q "${work}/canonical"
+          git -C "${work}/canonical" fetch -q --depth=1 "${gh_remote}" "${source_sha}"
+          git -C "${work}/canonical" show "FETCH_HEAD:assets/app-update.json" > "${work}/expected.json"
+          gh_live_url="https://raw.githubusercontent.com/${GH_REPO}/app-update-live/assets/app-update.json"
+          gitee_live_url="https://gitee.com/MagicCube99/browser-harbor/raw/app-update-live/assets/app-update.json"
+          verify_out=""
+          verify_ok="false"
+          for attempt in 1 2 3 4; do
+            if curl --silent --show-error --fail --proto '=https' --max-time 30 \
+                "${gh_live_url}?verify=${GITHUB_RUN_ID}-${attempt}" --output "${work}/github.json" \
+              && curl --silent --show-error --fail --location --proto '=https' --max-time 30 \
+                "${gitee_live_url}?verify=${GITHUB_RUN_ID}-${attempt}" --output "${work}/gitee.json" \
+              && verify_out="$(bash scripts/app-update/feed-ops.sh verify-mirror-bytes \
+                --expected "${work}/expected.json" \
+                --github "${work}/github.json" \
+                --gitee "${work}/gitee.json" \
                 --cli "${cli}" \
-                --authorization-public-key "${AUTH_PUB}" \
-                --lease-public-key "${LEASE_PUB}" \
-                --now "${now}" >/dev/null; then
-              gitee_live_status="verified"
-            else
-              gitee_live_status="mismatch_or_lagging"
+                --public-key "${AUTH_PUB}" \
+                --now "${now}")"; then
+              verify_ok="true"
+              break
             fi
+            sleep "$((attempt * 5))"
+          done
+          latest_gh_sha="$(git ls-remote "${gh_remote}" "refs/heads/app-update-live" | awk 'NR==1 {print $1}')"
+          if [[ "${latest_gh_sha}" != "${source_sha}" ]]; then
+            echo "::error title=Feed advanced during mirror verification::GitHub moved from ${source_sha} to ${latest_gh_sha}; re-run mirror."
+            exit 1
           fi
-
           {
-            echo "## App Update Feed — Run Summary"
+            echo "## App Update Feed — Summary"
             echo ""
             echo "| Field | Value |"
             echo "| --- | --- |"
             echo "| Trigger | \`${GITHUB_EVENT_NAME}\` |"
             echo "| Operation | \`${OPERATION}\` |"
-            echo "| Target version | \`${target_version}\` |"
-            echo "| Authorization revision | \`${revision}\` |"
-            echo "| Lease sequence | \`${lease_seq}\` |"
-            echo "| Lease expiresAt (UTC) | \`${lease_exp}\` |"
-            echo "| Authorization maxNotAfter (UTC) | \`${max_not_after}\` |"
-            echo "| Published commit | \`${published_sha:-none}\` (written=${published}, reason=${RENEW_REASON:-n/a}) |"
-            echo "| 72h expiry warning | \`${RENEW_WARN_72H:-false}\` |"
-            echo "| GitHub live endpoint | \`${gh_verified}\` |"
-            echo "| Gitee mirror | \`${gitee_live_status}\` |"
+            echo "| Published commit | \`${PUBLISHED_SHA:-none}\` |"
+            echo "| Canonical feed commit | \`${source_sha}\` |"
+            echo "| Gitee commit | \`${dest_sha}\` (pushed=${pushed}) |"
+            echo "| Authorization revision | \`${REVISION:-see feed}\` |"
+            echo "| Target version | \`${TARGET_VERSION:-see feed}\` |"
+            echo "| Authorization maxNotAfter | \`${MAX_NOT_AFTER:-see feed}\` |"
+            echo "| GitHub endpoint verified | \`${verify_ok}\` |"
+            echo "| Gitee endpoint verified | \`${verify_ok}\` |"
           } >> "$GITHUB_STEP_SUMMARY"
-
-          if [[ -n "${published_sha}" && "${gh_verified}" != "verified" ]]; then
-            echo "::error title=GitHub live feed verification failed::Could not verify https://raw.githubusercontent.com/${GH_REPO}/app-update-live/assets/app-update.json."
-            exit 1
-          fi
-          if [[ -n "${published_sha}" && "${gitee_live_status}" != "verified"* ]]; then
-            echo "::error title=Gitee mirror not verified::Both sites must serve the exact verified feed. Status: ${gitee_live_status}. Run or retry app-update-mirror.yml to mirror the same signed commit; never re-sign backwards."
+          if [[ "${verify_ok}" != "true" ]]; then
+            echo "::error title=Dual-site feed verification failed::GitHub and Gitee did not both return exact verified bytes for commit ${source_sha}."
             exit 1
           fi

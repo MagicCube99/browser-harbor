@@ -196,7 +196,7 @@ impl AppUpdater {
             let candidate = decision
                 .candidate
                 .ok_or(AppUpdateError::AuthorizationUnavailable)?;
-            // No replay, conflict or newly inferred authorization/lease/artifact is
+            // No replay, conflict or newly inferred authorization/artifact is
             // allowed to change durable trust here. Transient blocks not represented
             // in the watermark (e.g. an unranked signed control) cannot be recovered
             // from it; this is not a substitute for authenticated product handoff.
