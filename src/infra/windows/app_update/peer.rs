@@ -1,8 +1,9 @@
-//! Process wait and handoff evidence. No product handle importer or launcher is connected.
+//! Process wait, handoff evidence, and the post-commit normal target launcher.
 
 #[cfg(test)]
 use std::fs::File;
 use std::{
+    ffi::OsString,
     io,
     mem::size_of,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
@@ -19,7 +20,7 @@ use windows_sys::Win32::{
         CreateProcessW, DeleteProcThreadAttributeList, EXTENDED_STARTUPINFO_PRESENT,
         GetCurrentProcess, InitializeProcThreadAttributeList, PROC_THREAD_ATTRIBUTE_HANDLE_LIST,
         PROCESS_INFORMATION, PROCESS_QUERY_LIMITED_INFORMATION, PROCESS_SYNCHRONIZE,
-        STARTUPINFOEXW, UpdateProcThreadAttribute,
+        STARTUPINFOEXW, STARTUPINFOW, UpdateProcThreadAttribute,
     },
 };
 use windows_sys::Win32::{
@@ -479,6 +480,57 @@ fn spawn(
     process: &mut PROCESS_INFORMATION,
 ) -> Result<(), WinUpdateError> {
     spawn_environment(path, command, directory, startup, None, process)
+}
+
+/// Launch the verified target once as a normal application after a committed update: only the
+/// quoted target path on the command line (no bootstrap marker or extra arguments), no
+/// inherited handles (`bInheritHandles` is false), and the target directory as the working
+/// directory. The returned handles are closed immediately; the helper never waits for or
+/// terminates the launched process.
+pub(super) fn spawn_normal_target(target: &Path, directory: &Path) -> Result<(), WinUpdateError> {
+    let application = wide(target.as_os_str());
+    let mut command_line = OsString::from("\"");
+    command_line.push(target.as_os_str());
+    command_line.push("\"");
+    let mut command = wide(&command_line);
+    let directory = wide(directory.as_os_str());
+    let startup = STARTUPINFOW {
+        cb: size_of::<STARTUPINFOW>() as u32,
+        ..Default::default()
+    };
+    let mut process = PROCESS_INFORMATION::default();
+    // SAFETY: the application path, quoted command line, working directory and startup info
+    // are live, writable where required and NUL-terminated for the call. bInheritHandles is 0
+    // so no helper handle (gate, gate lock, process or bootstrap channel) is inherited, and
+    // the default startup info passes no standard handles.
+    if unsafe {
+        CreateProcessW(
+            application.as_ptr(),
+            command.as_mut_ptr(),
+            ptr::null(),
+            ptr::null(),
+            0,
+            0,
+            ptr::null(),
+            directory.as_ptr(),
+            &startup,
+            &mut process,
+        )
+    } == 0
+    {
+        return Err(WinUpdateError::win32("CreateProcessW"));
+    }
+    // SAFETY: a successful CreateProcessW returns two new handles owned by this process;
+    // close both immediately so the helper retains no reference to the normal application.
+    unsafe {
+        if !process.hProcess.is_null() {
+            drop(OwnedHandle::from_raw_handle(process.hProcess));
+        }
+        if !process.hThread.is_null() {
+            drop(OwnedHandle::from_raw_handle(process.hThread));
+        }
+    }
+    Ok(())
 }
 
 pub(super) fn spawn_environment(

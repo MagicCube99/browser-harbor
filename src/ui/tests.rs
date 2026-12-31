@@ -3515,7 +3515,7 @@ fn frozen_ui_disables_forms_and_persisting_controls_and_shows_pending_message() 
 }
 
 #[test]
-fn trial_frozen_ui_on_exit_does_not_persist_window_position_until_verified() {
+fn trial_frozen_ui_on_exit_never_persists_window_position() {
     use crate::domain::settings::WindowPosition;
 
     let directory = tempdir().unwrap();
@@ -3539,15 +3539,7 @@ fn trial_frozen_ui_on_exit_does_not_persist_window_position_until_verified() {
     assert!(!path.exists());
     assert_eq!(app.state.draft().window_position, Some(initial));
     assert_eq!(app.state.last_error(), None);
-
-    let proof = crate::infra::windows::app_update::TrialCommitVerified::fixture_for_app_state();
-    app.state.unlock_for_verified_update(&proof);
-    eframe::App::on_exit(&mut app);
-    assert!(path.exists());
-    assert_eq!(
-        ConfigStore::new(path).load().unwrap().window_position,
-        Some(WindowPosition { x: 500, y: 400 })
-    );
+    assert!(app.state.is_write_frozen());
 }
 
 #[test]

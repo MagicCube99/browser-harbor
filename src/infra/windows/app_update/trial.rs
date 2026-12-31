@@ -190,9 +190,9 @@ impl TrialCommitVerified {
 
 #[cfg(test)]
 impl TrialCommitVerified {
-    /// Test-only inert proof for unit tests outside the trial module. Never constructed in
+    /// Test-only inert proof for the trial-window unit tests. Never constructed in
     /// production builds and holds no gate reservation.
-    pub(crate) fn fixture_for_app_state() -> Self {
+    pub(crate) fn fixture_for_trial() -> Self {
         Self {
             transaction: [0x31; 16],
             old: Image {

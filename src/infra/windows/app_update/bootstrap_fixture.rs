@@ -466,6 +466,12 @@ fn run_trial(h: &[Handle; 6]) -> u8 {
     if unsafe { WaitForSingleObject(h[3], wait_ms) } != WAIT_OBJECT_0 {
         return 82;
     }
+    if cfg!(trial_fail_after_receipt) {
+        return 82;
+    }
+    if cfg!(trial_slow_exit) {
+        std::thread::sleep(std::time::Duration::from_millis(1_200));
+    }
     0
 }
 

@@ -1074,6 +1074,14 @@ pub(crate) struct TrialControl {
 struct TrialControlInner {
     reporter: Option<trial::TrialReporter>,
     waiter: Option<trial::TrialCommitWaiter>,
+    #[cfg(test)]
+    fixture: Option<FixtureControl>,
+}
+
+#[cfg(test)]
+struct FixtureControl {
+    ready: bool,
+    outcome: Option<TrialCommitOutcome>,
 }
 
 #[derive(Debug)]
@@ -1101,6 +1109,8 @@ impl TrialControl {
             inner: Rc::new(RefCell::new(TrialControlInner {
                 reporter: Some(reporter),
                 waiter: Some(waiter),
+                #[cfg(test)]
+                fixture: None,
             })),
         })
     }
@@ -1131,9 +1141,15 @@ impl TrialControl {
     }
 
     pub(crate) fn report_ready(&self) -> bool {
-        self.with_inner(|inner| match inner.reporter.take() {
-            Some(reporter) => reporter.ready().is_ok(),
-            None => false,
+        self.with_inner(|inner| {
+            #[cfg(test)]
+            if let Some(fixture) = inner.fixture.as_mut() {
+                return std::mem::take(&mut fixture.ready);
+            }
+            match inner.reporter.take() {
+                Some(reporter) => reporter.ready().is_ok(),
+                None => false,
+            }
         })
         .unwrap_or(false)
     }
@@ -1160,6 +1176,17 @@ impl TrialControl {
 
     pub(crate) fn try_poll_commit(&self, deadline: Instant) -> TrialCommitOutcome {
         self.with_inner(|inner| {
+            #[cfg(test)]
+            if let Some(fixture) = inner.fixture.as_mut() {
+                return if fixture.ready {
+                    TrialCommitOutcome::Pending
+                } else {
+                    fixture
+                        .outcome
+                        .take()
+                        .unwrap_or(TrialCommitOutcome::Pending)
+                };
+            }
             let Some(waiter) = inner.waiter.as_mut() else {
                 return TrialCommitOutcome::Pending;
             };
@@ -1186,6 +1213,21 @@ impl TrialControl {
             inner: Rc::new(RefCell::new(TrialControlInner {
                 reporter: Some(reporter),
                 waiter: None,
+                fixture: None,
+            })),
+        }
+    }
+
+    #[cfg(test)]
+    pub(crate) fn fixture_scripted(outcome: TrialCommitOutcome) -> Self {
+        Self {
+            inner: Rc::new(RefCell::new(TrialControlInner {
+                reporter: None,
+                waiter: None,
+                fixture: Some(FixtureControl {
+                    ready: true,
+                    outcome: Some(outcome),
+                }),
             })),
         }
     }
