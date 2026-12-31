@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1798671961,
+  "generatedAt": 1798689506,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -53,21 +53,21 @@
     },
     {
       "target": "catsxp",
-      "version": "160.6.12.4",
+      "version": "160.6.12.5",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_release_160_6_12_4.zip",
+        "fileName": "portable_x64_release_160_6_12_5.zip",
         "format": "zip",
-        "size": 246112734,
+        "size": 246243043,
         "integrity": {
           "algorithm": "sha256",
-          "value": "31e310f605ab0689f28d26bd5aafd175247333ee6df7916baa892627aff5e59a"
+          "value": "864711adb9edf240dd6ba15233716b7ae81b8224eab07fe1a01ba5e9ccaf2a8b"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_160_6_12_4.zip",
-          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_160_6_12_4.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_160_6_12_5.zip",
+          "https://r2.catsxp.com/catsxp_portable/win_x64/portable_x64_release_160_6_12_5.zip"
         ],
         "signatureUrl": null
       },
@@ -348,7 +348,7 @@
       "placement": "native_package",
       "innerArchive": null,
       "source": "https://librewolf.dev/api/v1/repos/librewolf/bsys6/releases?limit=1",
-      "publishedAt": "2026-12-15T22:50:41Z"
+      "publishedAt": null
     },
     {
       "target": "sky_kakapo",
@@ -544,20 +544,20 @@
     },
     {
       "target": "vivaldi",
-      "version": "8.3.4191.69",
+      "version": "8.1.4087.61",
       "channel": "stable",
       "cpuBuild": "x64",
       "provider": "vivaldi",
       "artifact": {
-        "fileName": "Vivaldi.8.3.4191.69.x64.exe",
+        "fileName": "Vivaldi.8.1.4087.61.x64.exe",
         "format": "sevenzip",
-        "size": 160173992,
+        "size": 146559912,
         "integrity": {
           "algorithm": "sha256",
-          "value": "78faea7a6c5e39397db1e9074d8d3df7edd2f6bb817976820ca9ee19985fbd01"
+          "value": "5f897427cb9caee96751b8b4a08eefb83898008fb5d9ad7e5d1323a1b4b55179"
         },
         "urls": [
-          "https://downloads.vivaldi.com/stable/Vivaldi.8.3.4191.69.x64.exe"
+          "https://downloads.vivaldi.com/stable/Vivaldi.8.1.4087.61.x64.exe"
         ],
         "signatureUrl": null
       },
