@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1798689506,
+  "generatedAt": 1798719741,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -29,27 +29,27 @@
     },
     {
       "target": "brave",
-      "version": "1.103.59",
+      "version": "1.103.60",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "git_hub_release",
       "artifact": {
-        "fileName": "brave-v1.103.59-win32-x64.zip",
+        "fileName": "brave-v1.103.60-win32-x64.zip",
         "format": "zip",
-        "size": 268052116,
+        "size": 268052171,
         "integrity": {
           "algorithm": "sha256",
-          "value": "fa2ed7321b0aeb530338fef3290d976895b0d30c9f536f93bdbf1121c07cf841"
+          "value": "65d8172a1001e456eba0b4f23d6bb9fb573b62c0176d389eb33834b5fc62ad35"
         },
         "urls": [
-          "https://github.com/brave/brave-browser/releases/download/v1.103.59/brave-v1.103.59-win32-x64.zip"
+          "https://github.com/brave/brave-browser/releases/download/v1.103.60/brave-v1.103.60-win32-x64.zip"
         ],
         "signatureUrl": null
       },
       "placement": "native_package",
       "innerArchive": null,
-      "source": "https://github.com/brave/brave-browser/releases/tag/v1.103.59",
-      "publishedAt": "2026-12-30T05:12:38Z"
+      "source": "https://github.com/brave/brave-browser/releases/tag/v1.103.60",
+      "publishedAt": "2026-12-31T05:12:31Z"
     },
     {
       "target": "catsxp",
@@ -78,20 +78,20 @@
     },
     {
       "target": "catsxp",
-      "version": "160.6.12.5.9",
+      "version": "160.7.1.1.1",
       "channel": "beta",
       "cpuBuild": "x64",
       "provider": "catsxp",
       "artifact": {
-        "fileName": "portable_x64_beta_160_6_12_5_9.zip",
+        "fileName": "portable_x64_beta_160_7_1_1_1.zip",
         "format": "zip",
-        "size": 246243043,
+        "size": 246243654,
         "integrity": {
           "algorithm": "sha256",
-          "value": "3b781db501feea10fe9c37ea4c0f840bf3063ad707c3ae64dac63f8dff855718"
+          "value": "b60ad8dcd46c480a5dc7137d13b3e8190f4460b726f0cec7489858b95167f00e"
         },
         "urls": [
-          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_6_12_5_9.zip"
+          "https://b2.catsxp.com/catsxp_portable/win_x64/portable_x64_beta_160_7_1_1_1.zip"
         ],
         "signatureUrl": null
       },
@@ -348,7 +348,7 @@
       "placement": "native_package",
       "innerArchive": null,
       "source": "https://librewolf.dev/api/v1/repos/librewolf/bsys6/releases?limit=1",
-      "publishedAt": null
+      "publishedAt": "2026-12-15T22:50:41Z"
     },
     {
       "target": "sky_kakapo",
