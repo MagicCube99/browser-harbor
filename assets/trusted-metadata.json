@@ -1,6 +1,6 @@
 {
   "schemaVersion": 1,
-  "generatedAt": 1798719741,
+  "generatedAt": 1798748315,
   "expiresAt": 253402300799,
   "releases": [
     {
@@ -592,30 +592,30 @@
     }
   ],
   "chromePlus": {
-    "version": "1.21.0",
+    "version": "1.21.1",
     "artifact": {
-      "fileName": "Chrome++_v1.21.0_x86_x64_arm64.7z",
+      "fileName": "Chrome++_v1.21.1_x86_x64_arm64.7z",
       "format": "sevenzip",
-      "size": 225137,
+      "size": 176629,
       "integrity": {
         "algorithm": "sha256",
-        "value": "a14499818e7c59d4c7c28177a845b9582b4c1106cb4adb1a338bfd70d6bba263"
+        "value": "53f675033d5ee78929ad3867967f2481c4e975a3819e2275d153a732fb5acfb6"
       },
       "urls": [
-        "https://github.com/Bush2021/chrome_plus/releases/download/1.21.0/Chrome%2B%2B_v1.21.0_x86_x64_arm64.7z"
+        "https://github.com/Bush2021/chrome_plus/releases/download/1.21.1/Chrome%2B%2B_v1.21.1_x86_x64_arm64.7z"
       ],
       "signatureUrl": null
     },
     "setdllArtifact": {
       "fileName": "setdll.7z",
       "format": "sevenzip",
-      "size": 257983,
+      "size": 208960,
       "integrity": {
         "algorithm": "sha256",
-        "value": "ca82c75a19314e1a4be6147389c23a0d98a347b0a74b59d1d278c99d68c90747"
+        "value": "32f1f9c16585432549d35e9c97effc2b1c5f2b2244e0ce14f9acfa1cbf636b19"
       },
       "urls": [
-        "https://github.com/Bush2021/chrome_plus/releases/download/1.21.0/setdll.7z"
+        "https://github.com/Bush2021/chrome_plus/releases/download/1.21.1/setdll.7z"
       ],
       "signatureUrl": null
     }
