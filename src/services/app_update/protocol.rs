@@ -1,4 +1,4 @@
-//! Pure protocol for two-role authorization of stable Windows x64 updates.
+//! Pure protocol for signed authorization of stable Windows x64 updates.
 
 use std::{collections::BTreeMap, fmt, num::NonZeroU64, str::FromStr};
 
@@ -12,10 +12,8 @@ pub const MAX_FEED_BYTES: usize = 32 * 1024;
 pub const MAX_ARTIFACT_BYTES: u64 = 10 * 1024 * 1024;
 
 pub const AUTHORIZATION_DOMAIN: &[u8] = b"BrowserHarbor.app-update.authorization.v1\0";
-pub const LEASE_DOMAIN: &[u8] = b"BrowserHarbor.app-update.lease.v1\0";
 const DAY: u64 = 86_400;
 pub const MAX_AUTHORIZATION_LIFETIME: u64 = 365 * DAY;
-pub const MAX_LEASE_LIFETIME: u64 = 14 * DAY;
 pub const ISSUANCE_TOLERANCE: u64 = 300;
 // UTC Unix seconds through 9999-12-31 23:59:59.
 pub const MAX_UTC: u64 = 253_402_300_799;
@@ -32,7 +30,7 @@ pub enum FeedError {
     AuthorizationEncoding,
     #[error("authorization signature failed verification")]
     AuthorizationSignature,
-    #[error("update keys must be distinct, non-weak Ed25519 keys")]
+    #[error("update key must be a non-weak Ed25519 key")]
     InvalidKeys,
     #[error("local UTC seconds are out of range")]
     InvalidClock,
@@ -91,25 +89,18 @@ impl<'de> Deserialize<'de> for StableVersion {
     }
 }
 
-/// Public verification keys provisioned by the integration, not by a feed.
+/// Public verification key provisioned by the integration, not by a feed.
 #[derive(Debug)]
 pub struct UpdateKeys {
     authorization: VerifyingKey,
-    lease: VerifyingKey,
 }
 
 impl UpdateKeys {
-    pub fn new(authorization: VerifyingKey, lease: VerifyingKey) -> Result<Self, FeedError> {
-        if authorization.to_edwards() == lease.to_edwards()
-            || authorization.is_weak()
-            || lease.is_weak()
-        {
+    pub fn new(authorization: VerifyingKey) -> Result<Self, FeedError> {
+        if authorization.is_weak() {
             return Err(FeedError::InvalidKeys);
         }
-        Ok(Self {
-            authorization,
-            lease,
-        })
+        Ok(Self { authorization })
     }
 }
 
@@ -120,7 +111,6 @@ pub struct AuthenticatedFeed {
     digest: Sha256Bytes,
     signed_authorization: Option<Authorization>,
     supported_envelope: bool,
-    lease: LeaseRecord,
     source: Box<[u8]>,
 }
 
@@ -138,7 +128,6 @@ impl AuthenticatedFeed {
 #[serde(try_from = "Object<WatermarkFields>")]
 pub struct UpdateWatermark {
     authorization: Option<CounterMark>,
-    lease: Option<CounterMark>,
     approved: Option<ApprovedVersion>,
     withdrawn_through: Option<StableVersion>,
     latest_utc: Option<Utc>,
@@ -149,8 +138,6 @@ pub struct UpdateWatermark {
 struct WatermarkFields {
     #[serde(deserialize_with = "required_nullable")]
     authorization: Option<Object<CounterMark>>,
-    #[serde(deserialize_with = "required_nullable")]
-    lease: Option<Object<CounterMark>>,
     #[serde(deserialize_with = "required_nullable")]
     approved: Option<Object<ApprovedVersion>>,
     #[serde(deserialize_with = "required_nullable")]
@@ -165,7 +152,6 @@ impl TryFrom<Object<WatermarkFields>> for UpdateWatermark {
     fn try_from(Object(fields): Object<WatermarkFields>) -> Result<Self, Self::Error> {
         let watermark = Self {
             authorization: fields.authorization.map(|mark| mark.0),
-            lease: fields.lease.map(|mark| mark.0),
             approved: fields.approved.map(|mark| mark.0),
             withdrawn_through: fields.withdrawn_through,
             latest_utc: fields.latest_utc,
@@ -175,7 +161,6 @@ impl TryFrom<Object<WatermarkFields>> for UpdateWatermark {
         if ((approved.is_some() || auth.is_some()) && watermark.latest_utc.is_none())
             || approved
                 .is_some_and(|version| auth.is_none_or(|mark| version.revision > mark.counter))
-            || (watermark.lease.is_some() && auth.is_none())
             || watermark
                 .withdrawn_through
                 .is_some_and(|floor| approved.is_none_or(|mark| mark.version < floor))
@@ -197,17 +182,12 @@ impl UpdateWatermark {
     // control. Its caller still requires a candidate, so clock rollback fails.
     pub(super) fn same_signed_state(&self, other: &Self) -> bool {
         self.authorization == other.authorization
-            && self.lease == other.lease
             && self.approved == other.approved
             && self.withdrawn_through == other.withdrawn_through
     }
 
     pub fn authorization_revision(&self) -> Option<u64> {
         self.authorization.map(|mark| mark.counter.get())
-    }
-
-    pub fn lease_sequence(&self) -> Option<u64> {
-        self.lease.map(|mark| mark.counter.get())
     }
 }
 
@@ -322,15 +302,6 @@ impl VerifiedCandidate {
     }
 }
 
-#[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord)]
-pub enum LeaseIssue {
-    Malformed,
-    Encoding,
-    Signature,
-    Binding,
-    Policy,
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum FeedBlock {
     NoAuthenticatedFeed,
@@ -343,12 +314,6 @@ pub enum FeedBlock {
     VersionRegressed,
     ArtifactConflict,
     NotNewer,
-    NoLease,
-    InvalidLease(LeaseIssue),
-    LeaseConflict,
-    LeaseReplay,
-    LeaseNotYetValid,
-    LeaseExpired,
     ClockRollback,
 }
 
@@ -368,11 +333,8 @@ pub fn authenticate_feed(bytes: &[u8], keys: &UpdateKeys) -> Result<Authenticate
     }
     let outer: AuthorizationEnvelope =
         serde_json::from_slice(bytes).map_err(FeedError::Envelope)?;
-    let (payload, signature) = outer
-        .authorization
-        .0
-        .decode()
-        .ok_or(FeedError::AuthorizationEncoding)?;
+    let wire = outer.authorization.0;
+    let (payload, signature) = wire.decode().ok_or(FeedError::AuthorizationEncoding)?;
     verify(
         &keys.authorization,
         AUTHORIZATION_DOMAIN,
@@ -380,37 +342,17 @@ pub fn authenticate_feed(bytes: &[u8], keys: &UpdateKeys) -> Result<Authenticate
         &signature,
     )
     .map_err(|_| FeedError::AuthorizationSignature)?;
-    // Preserve strict signed payload facts even when the unsigned wire envelope
-    // cannot supply an installable authorization.
     let signed_authorization = Authorization::parse(&payload);
     let revision = signed_authorization
         .as_ref()
         .map(|auth| auth.revision)
-        .or_else(|| {
-            // A unique, positive revision can still protect the watermark even when
-            // the rest of this signed control record is unsupported. If no such rank
-            // is readable, the record blocks this entire evaluation instead.
-            parse_object::<RevisionHint>(&payload).map(|hint| hint.revision)
-        });
+        .or_else(|| parse_object::<RevisionHint>(&payload).map(|hint| hint.revision));
     let digest = Sha256::digest(&payload).into();
-    let lease = if outer.invalid_lease {
-        LeaseRecord::Invalid(LeaseIssue::Malformed)
-    } else {
-        match serde_json::from_slice::<LeaseEnvelope>(bytes) {
-            Ok(LeaseEnvelope { lease: None }) => LeaseRecord::Absent,
-            Ok(LeaseEnvelope { lease: Some(wire) }) => {
-                Lease::authenticate(&wire.0, &keys.lease, revision, &digest)
-                    .map_or_else(LeaseRecord::Invalid, LeaseRecord::Signed)
-            }
-            Err(_) => LeaseRecord::Invalid(LeaseIssue::Malformed),
-        }
-    };
     Ok(AuthenticatedFeed {
         revision,
         digest,
         signed_authorization,
-        supported_envelope: outer.authorization.0.is_supported(),
-        lease,
+        supported_envelope: wire.is_supported(),
         source: bytes.into(),
     })
 }
@@ -466,9 +408,6 @@ fn select(
             unranked = true;
         }
     }
-    if watermark.authorization_revision() > prior.authorization_revision() {
-        watermark.lease = None;
-    }
     let Some((revision, latest)) = revisions.pop_last() else {
         return Err(FeedBlock::UnsupportedAuthorization);
     };
@@ -511,20 +450,14 @@ fn select(
         observe_artifact_conflict(watermark, &latest, revision, now);
         return Err(FeedBlock::AuthorizationConflict);
     };
-    // Lease authentication already checked the binding to its enclosing
-    // authorization. Observe counters only once this digest is resolved, but
-    // before deciding whether the authorization can grant installation.
-    for record in &latest {
-        if record.digest == digest
-            && let LeaseRecord::Signed(lease) = &record.lease
-        {
-            CounterMark::observe(&mut watermark.lease, lease.sequence, lease.digest);
-        }
-    }
-    let Some(authorization) = latest
+    let Some((authorization, authorized_feed)) = latest
         .iter()
         .filter(|record| record.digest == digest)
-        .find_map(|record| record.supported_authorization())
+        .find_map(|record| {
+            record
+                .supported_authorization()
+                .map(|authorization| (authorization, *record))
+        })
     else {
         return Err(FeedBlock::UnsupportedAuthorization);
     };
@@ -532,37 +465,21 @@ fn select(
     let selection = match &authorization.status {
         Status::Disabled => {
             version_status?;
-            // The envelope is unsigned: a spurious appended lease must not conceal
-            // a verified disable. For the same payload a clean copy is preferred.
-            if latest.iter().any(|record| {
-                record.supported_authorization().is_some()
-                    && matches!(record.lease, LeaseRecord::Absent)
-            }) {
-                Err(FeedBlock::Disabled)
-            } else {
-                Err(FeedBlock::UnsupportedAuthorization)
-            }
+            Err(FeedBlock::Disabled)
         }
         Status::Enabled {
             artifact,
             max_not_after,
         } => {
-            let lease = select_lease(
-                &latest,
-                watermark.lease,
-                authorization.issued_at,
-                *max_not_after,
-                now,
-            );
             version_status?;
             if now >= *max_not_after {
                 Err(FeedBlock::AuthorizationExpired)
             } else if artifact.version <= installed {
                 Err(FeedBlock::NotNewer)
             } else {
-                lease.map(|feed| VerifiedCandidate {
+                Ok(VerifiedCandidate {
                     artifact: artifact.clone(),
-                    signed_feed: feed.source.clone(),
+                    signed_feed: authorized_feed.source.clone(),
                     authorization: (revision, digest),
                     installed,
                 })
@@ -684,69 +601,6 @@ fn observe_version(
     Ok(())
 }
 
-fn select_lease<'a>(
-    feeds: &[&'a AuthenticatedFeed],
-    mark: Option<CounterMark>,
-    auth_issued: Utc,
-    max_not_after: Utc,
-    now: Utc,
-) -> Result<&'a AuthenticatedFeed, FeedBlock> {
-    let mut best: Option<(&Lease, &AuthenticatedFeed)> = None;
-    let mut invalid = None;
-    for &feed in feeds {
-        let issue = match &feed.lease {
-            LeaseRecord::Absent => continue,
-            LeaseRecord::Invalid(issue) => *issue,
-            LeaseRecord::Signed(lease) => {
-                if best.is_none_or(|(seen, selected)| {
-                    lease.sequence > seen.sequence
-                        || (lease.sequence == seen.sequence
-                            && lease.window.is_some()
-                            && feed.supported_authorization().is_some()
-                            && (seen.window.is_none()
-                                || selected.supported_authorization().is_none()))
-                }) {
-                    best = Some((lease, feed));
-                }
-                continue;
-            }
-        };
-        invalid = invalid.max(Some(issue));
-    }
-    let Some(mark) = mark else {
-        return Err(invalid.map_or(FeedBlock::NoLease, FeedBlock::InvalidLease));
-    };
-    if mark.digest.is_none() {
-        return Err(FeedBlock::LeaseConflict);
-    }
-    let Some((lease, feed)) = best else {
-        return Err(invalid.map_or(FeedBlock::NoLease, FeedBlock::InvalidLease));
-    };
-    if lease.sequence < mark.counter {
-        return Err(FeedBlock::LeaseReplay);
-    }
-    if feed.supported_authorization().is_none() {
-        return Err(FeedBlock::UnsupportedAuthorization);
-    }
-    let (issued_at, expires_at) = lease
-        .window
-        .ok_or(FeedBlock::InvalidLease(LeaseIssue::Malformed))?;
-    if issued_at < auth_issued
-        || expires_at <= issued_at
-        || expires_at.0 > issued_at.0 + MAX_LEASE_LIFETIME
-        || expires_at > max_not_after
-    {
-        return Err(FeedBlock::InvalidLease(LeaseIssue::Policy));
-    }
-    if issued_at.0 > now.0 + ISSUANCE_TOLERANCE {
-        return Err(FeedBlock::LeaseNotYetValid);
-    }
-    if now >= expires_at {
-        return Err(FeedBlock::LeaseExpired);
-    }
-    Ok(feed)
-}
-
 #[derive(Debug, Clone, Copy, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 #[serde(try_from = "u64", into = "u64")]
 struct Utc(u64);
@@ -793,61 +647,10 @@ impl WireEnvelope {
     }
 }
 
+#[derive(Deserialize)]
+#[serde(deny_unknown_fields)]
 struct AuthorizationEnvelope {
     authorization: Object<WireEnvelope>,
-    invalid_lease: bool,
-}
-
-impl<'de> Deserialize<'de> for AuthorizationEnvelope {
-    fn deserialize<D: Deserializer<'de>>(deserializer: D) -> Result<Self, D::Error> {
-        struct Visitor;
-
-        impl<'de> de::Visitor<'de> for Visitor {
-            type Value = AuthorizationEnvelope;
-
-            fn expecting(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
-                formatter.write_str("an app-update feed object")
-            }
-
-            fn visit_map<A: de::MapAccess<'de>>(self, mut map: A) -> Result<Self::Value, A::Error> {
-                let mut authorization = None;
-                let mut seen_lease = false;
-                let mut invalid_lease = false;
-                while let Some(field) = map.next_key::<String>()? {
-                    match field.as_str() {
-                        "authorization" => {
-                            if authorization.is_some() {
-                                return Err(de::Error::duplicate_field("authorization"));
-                            }
-                            authorization = Some(map.next_value()?);
-                        }
-                        "lease" => {
-                            // First pass: do not let an unsigned envelope field conceal
-                            // a signed control record. Reject the lease independently.
-                            map.next_value::<de::IgnoredAny>()?;
-                            invalid_lease |= seen_lease;
-                            seen_lease = true;
-                        }
-                        _ => {
-                            map.next_value::<de::IgnoredAny>()?;
-                            invalid_lease = true;
-                        }
-                    }
-                }
-                Ok(AuthorizationEnvelope {
-                    authorization: authorization
-                        .ok_or_else(|| de::Error::missing_field("authorization"))?,
-                    invalid_lease,
-                })
-            }
-        }
-        deserializer.deserialize_map(Visitor)
-    }
-}
-
-#[derive(Deserialize)]
-struct LeaseEnvelope {
-    lease: Option<Object<WireEnvelope>>,
 }
 
 // Serde's derived structs also accept positional arrays by default. Feed
@@ -1039,73 +842,6 @@ fn parse_digest(text: &str) -> Option<Sha256Bytes> {
     Some(digest)
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct LeasePayload {
-    schema: u64,
-    #[serde(rename = "authorizationRevision")]
-    _authorization_revision: NonZeroU64,
-    #[serde(rename = "authorizationSha256")]
-    _authorization_sha256: String,
-    #[serde(rename = "sequence")]
-    _sequence: NonZeroU64,
-    issued_at: Utc,
-    expires_at: Utc,
-}
-
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase")]
-struct LeaseBinding {
-    authorization_revision: NonZeroU64,
-    authorization_sha256: String,
-    sequence: NonZeroU64,
-}
-
-#[derive(Debug)]
-enum LeaseRecord {
-    Absent,
-    Invalid(LeaseIssue),
-    Signed(Lease),
-}
-
-#[derive(Debug)]
-struct Lease {
-    sequence: NonZeroU64,
-    window: Option<(Utc, Utc)>,
-    digest: Sha256Bytes,
-}
-
-impl Lease {
-    fn authenticate(
-        wire: &WireEnvelope,
-        key: &VerifyingKey,
-        revision: Option<NonZeroU64>,
-        digest: &Sha256Bytes,
-    ) -> Result<Self, LeaseIssue> {
-        let (payload, signature) = wire.decode().ok_or(LeaseIssue::Encoding)?;
-        verify(key, LEASE_DOMAIN, &payload, &signature).map_err(|_| LeaseIssue::Signature)?;
-        let binding: LeaseBinding = parse_object(&payload).ok_or(LeaseIssue::Malformed)?;
-        if Some(binding.authorization_revision) != revision
-            || parse_digest(&binding.authorization_sha256).as_ref() != Some(digest)
-        {
-            return Err(LeaseIssue::Binding);
-        }
-        // The verified, matching counter still takes precedence when its
-        // signed schema/window or unsigned envelope cannot be used to install.
-        let window = wire
-            .is_supported()
-            .then(|| parse_object::<LeasePayload>(&payload))
-            .flatten()
-            .filter(|lease| lease.schema == 1)
-            .map(|lease| (lease.issued_at, lease.expires_at));
-        Ok(Self {
-            sequence: binding.sequence,
-            window,
-            digest: Sha256::digest(&payload).into(),
-        })
-    }
-}
-
 /// Errors from the strict, read-only operator view. Unlike host authentication,
 /// this view rejects every unsupported or ambiguous envelope instead of keeping it
 /// as a blocking control record.
@@ -1115,7 +851,7 @@ pub enum OperatorFeedError {
     TooLarge,
     #[error("feed is not valid JSON")]
     Json,
-    #[error("feed envelope must contain exactly one authorization and one nullable lease")]
+    #[error("feed envelope must contain exactly one authorization")]
     EnvelopeShape,
     #[error("authorization envelope is malformed or has unknown fields")]
     AuthorizationEnvelope,
@@ -1123,18 +859,6 @@ pub enum OperatorFeedError {
     AuthorizationSignature,
     #[error("authorization payload is unsupported or malformed")]
     AuthorizationPayload,
-    #[error("lease envelope is malformed or has unknown fields")]
-    LeaseEnvelope,
-    #[error("lease signature failed verification")]
-    LeaseSignature,
-    #[error("lease payload is unsupported or malformed")]
-    LeasePayload,
-    #[error("lease does not bind to the enclosed authorization")]
-    LeaseBinding,
-    #[error("lease violates time policy")]
-    LeasePolicy,
-    #[error("disabled authorization must not contain a lease")]
-    DisabledLease,
     #[error("verification key is weak or invalid")]
     InvalidKey,
     #[error("base64 payload or signature is not canonical")]
@@ -1208,47 +932,15 @@ impl OperatorAuthorization {
     }
 }
 
-#[derive(Debug, Clone, PartialEq, Eq)]
-pub struct OperatorLease {
-    sequence: u64,
-    issued_at: u64,
-    expires_at: u64,
-    digest: Sha256Bytes,
-}
-
-impl OperatorLease {
-    pub fn sequence(&self) -> u64 {
-        self.sequence
-    }
-
-    pub fn issued_at(&self) -> u64 {
-        self.issued_at
-    }
-
-    pub fn expires_at(&self) -> u64 {
-        self.expires_at
-    }
-
-    /// SHA-256 of the exact signed lease payload bytes.
-    pub fn digest(&self) -> &[u8; 32] {
-        &self.digest
-    }
-}
-
 #[derive(Debug, Clone)]
 pub struct OperatorFeed {
     authorization: OperatorAuthorization,
-    lease: Option<OperatorLease>,
     authorization_envelope: Box<[u8]>,
 }
 
 impl OperatorFeed {
     pub fn authorization(&self) -> &OperatorAuthorization {
         &self.authorization
-    }
-
-    pub fn lease(&self) -> Option<&OperatorLease> {
-        self.lease.as_ref()
     }
 
     /// Exact raw JSON object bytes of the `authorization` envelope from the input
@@ -1260,7 +952,6 @@ impl OperatorFeed {
 
 struct TopLevelSpans<'a> {
     authorization: &'a [u8],
-    lease: &'a [u8],
 }
 
 #[derive(Deserialize)]
@@ -1275,17 +966,6 @@ enum StrictEnvelopeError {
     Encoding,
 }
 
-#[derive(Deserialize)]
-#[serde(rename_all = "camelCase", deny_unknown_fields)]
-struct StrictLeasePayload {
-    schema: u64,
-    authorization_revision: NonZeroU64,
-    authorization_sha256: String,
-    sequence: NonZeroU64,
-    issued_at: Utc,
-    expires_at: Utc,
-}
-
 /// Verify every signature and structural rule for a single feed without private
 /// keys. Policy range checks are included; current-time expiry is the caller's
 /// responsibility and is applied by the operator CLI.
@@ -1298,26 +978,13 @@ pub fn verify_feed_strict(
     }
     let spans = scan_top_level(bytes)?;
     let authorization = parse_strict_authorization(spans.authorization, &keys.authorization)?;
-    let lease = if spans.lease == b"null" {
-        None
-    } else {
-        Some(parse_strict_lease(
-            spans.lease,
-            &keys.lease,
-            &authorization,
-        )?)
-    };
     Ok(OperatorFeed {
         authorization,
-        lease,
         authorization_envelope: spans.authorization.into(),
     })
 }
 
-/// Verify only the signed authorization object of a feed. The top-level envelope
-/// must still be a canonical object with `authorization` and `lease` keys, but the
-/// lease value is not inspected (used by operator commands that do not hold the
-/// lease key).
+/// Verify the signed authorization object of a feed and return its operator view.
 pub fn verify_authorization_strict(
     bytes: &[u8],
     authorization_key: &VerifyingKey,
@@ -1375,55 +1042,6 @@ fn parse_strict_authorization(
     })
 }
 
-fn parse_strict_lease(
-    raw_envelope: &[u8],
-    key: &VerifyingKey,
-    authorization: &OperatorAuthorization,
-) -> Result<OperatorLease, OperatorFeedError> {
-    let (payload, signature) =
-        decode_strict_envelope(raw_envelope).map_err(|error| match error {
-            StrictEnvelopeError::Shape => OperatorFeedError::LeaseEnvelope,
-            StrictEnvelopeError::Encoding => OperatorFeedError::NonCanonicalEncoding,
-        })?;
-    verify(key, LEASE_DOMAIN, &payload, &signature)
-        .map_err(|_| OperatorFeedError::LeaseSignature)?;
-    let wire: StrictLeasePayload = parse_object(&payload).ok_or(OperatorFeedError::LeasePayload)?;
-    if wire.schema != 1 {
-        return Err(OperatorFeedError::LeasePayload);
-    }
-    let max_not_after = match &authorization.status {
-        OperatorStatus::Enabled { max_not_after, .. } => *max_not_after,
-        OperatorStatus::Disabled => return Err(OperatorFeedError::DisabledLease),
-    };
-    if wire.authorization_revision.get() != authorization.revision {
-        return Err(OperatorFeedError::LeaseBinding);
-    }
-    let bound_digest =
-        parse_digest(&wire.authorization_sha256).ok_or(OperatorFeedError::LeaseBinding)?;
-    if bound_digest != authorization.digest {
-        return Err(OperatorFeedError::LeaseBinding);
-    }
-    let issued_at = wire.issued_at.0;
-    let expires_at = wire.expires_at.0;
-    let lifetime_ok = issued_at
-        .checked_add(MAX_LEASE_LIFETIME)
-        .is_some_and(|limit| expires_at <= limit);
-    if issued_at < authorization.issued_at
-        || expires_at <= issued_at
-        || !lifetime_ok
-        || expires_at > max_not_after
-    {
-        return Err(OperatorFeedError::LeasePolicy);
-    }
-    let digest: Sha256Bytes = Sha256::digest(&payload).into();
-    Ok(OperatorLease {
-        sequence: wire.sequence.get(),
-        issued_at,
-        expires_at,
-        digest,
-    })
-}
-
 fn decode_strict_envelope(raw: &[u8]) -> Result<(Vec<u8>, Signature), StrictEnvelopeError> {
     let Object(wire) = serde_json::from_slice::<Object<StrictWireEnvelope>>(raw)
         .map_err(|_| StrictEnvelopeError::Shape)?;
@@ -1454,7 +1072,6 @@ fn scan_top_level(bytes: &[u8]) -> Result<TopLevelSpans<'_>, OperatorFeedError> 
         return Err(OperatorFeedError::EnvelopeShape);
     }
     let mut authorization = None;
-    let mut lease = None;
     loop {
         if bytes.get(index) != Some(&b'"') {
             return Err(OperatorFeedError::EnvelopeShape);
@@ -1476,11 +1093,6 @@ fn scan_top_level(bytes: &[u8]) -> Result<TopLevelSpans<'_>, OperatorFeedError> 
                     return Err(OperatorFeedError::EnvelopeShape);
                 }
             }
-            "lease" => {
-                if lease.replace(value).is_some() {
-                    return Err(OperatorFeedError::EnvelopeShape);
-                }
-            }
             _ => return Err(OperatorFeedError::EnvelopeShape),
         }
         index = skip_json_whitespace(bytes, value_end);
@@ -1497,11 +1109,7 @@ fn scan_top_level(bytes: &[u8]) -> Result<TopLevelSpans<'_>, OperatorFeedError> 
         }
     }
     let authorization = authorization.ok_or(OperatorFeedError::EnvelopeShape)?;
-    let lease = lease.ok_or(OperatorFeedError::EnvelopeShape)?;
-    Ok(TopLevelSpans {
-        authorization,
-        lease,
-    })
+    Ok(TopLevelSpans { authorization })
 }
 
 fn skip_json_whitespace(bytes: &[u8], mut index: usize) -> usize {

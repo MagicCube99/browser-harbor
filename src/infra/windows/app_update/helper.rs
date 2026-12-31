@@ -1535,6 +1535,7 @@ mod tests {
     use super::*;
     use base64::{Engine, engine::general_purpose::STANDARD};
     use ed25519_dalek::{Signer, SigningKey};
+    use rand_core::OsRng;
     use serde_json::{Value, json};
     use sha2::{Digest, Sha256};
     use std::{
@@ -1792,7 +1793,6 @@ mod tests {
     const UPDATE_TEXT: &str = "v0.9.13";
     const UPDATE_ASSET: &str = "BrowserHarbor-0.9.13-x64.exe";
     const AUTH_DOMAIN: &[u8] = b"BrowserHarbor.app-update.authorization.v1\0";
-    const LEASE_DOMAIN: &[u8] = b"BrowserHarbor.app-update.lease.v1\0";
 
     fn test_now() -> u64 {
         SystemTime::now()
@@ -1811,31 +1811,24 @@ mod tests {
 
     #[derive(Debug)]
     struct FeedSigner {
-        auth: SigningKey,
-        lease: SigningKey,
+        key: SigningKey,
     }
 
     impl FeedSigner {
         fn deterministic() -> Self {
-            let auth = SigningKey::from_bytes(&[0x1A; 32]);
-            let lease = SigningKey::from_bytes(&[0x2B; 32]);
-            assert_ne!(auth.verifying_key(), lease.verifying_key());
-            assert!(!auth.verifying_key().is_weak());
-            assert!(!lease.verifying_key().is_weak());
-            Self { auth, lease }
+            Self {
+                key: SigningKey::generate(&mut OsRng),
+            }
         }
 
         fn other() -> Self {
-            let auth = SigningKey::from_bytes(&[0x3C; 32]);
-            let lease = SigningKey::from_bytes(&[0x4D; 32]);
-            assert_ne!(auth.verifying_key(), lease.verifying_key());
-            assert!(!auth.verifying_key().is_weak());
-            assert!(!lease.verifying_key().is_weak());
-            Self { auth, lease }
+            Self {
+                key: SigningKey::generate(&mut OsRng),
+            }
         }
 
         fn keys(&self) -> UpdateKeys {
-            UpdateKeys::new(self.auth.verifying_key(), self.lease.verifying_key()).unwrap()
+            UpdateKeys::new(self.key.verifying_key()).unwrap()
         }
 
         fn sign(key: &SigningKey, domain: &[u8], payload: &[u8]) -> Value {
@@ -1876,40 +1869,19 @@ mod tests {
             })
         }
 
-        fn signed_lease(
-            &self,
-            authorization: &Value,
-            sequence: u64,
-            issued_at: u64,
-            expires_at: u64,
-        ) -> Value {
-            let auth_bytes = serde_json::to_vec(authorization).unwrap();
-            let payload = serde_json::to_vec(&json!({
-                "schema": 1,
-                "authorizationRevision": authorization["revision"],
-                "authorizationSha256": hex::encode(Sha256::digest(&auth_bytes)),
-                "sequence": sequence,
-                "issuedAt": issued_at,
-                "expiresAt": expires_at
-            }))
-            .unwrap();
-            Self::sign(&self.lease, LEASE_DOMAIN, &payload)
-        }
-
         fn feed_with(
             &self,
             authorization: &Value,
             auth_key: &SigningKey,
-            lease: Option<Value>,
+            _lease: Option<Value>,
         ) -> Vec<u8> {
             let payload = serde_json::to_vec(authorization).unwrap();
             let auth = Self::sign(auth_key, AUTH_DOMAIN, &payload);
-            serde_json::to_vec(&json!({"authorization": auth, "lease": lease})).unwrap()
+            serde_json::to_vec(&json!({"authorization": auth})).unwrap()
         }
 
-        fn feed(&self, authorization: &Value, now: u64, sequence: u64) -> Vec<u8> {
-            let lease = self.signed_lease(authorization, sequence, now, now + 3600);
-            self.feed_with(authorization, &self.auth, Some(lease))
+        fn feed(&self, authorization: &Value, _now: u64, _sequence: u64) -> Vec<u8> {
+            self.feed_with(authorization, &self.key, None)
         }
     }
 
@@ -3302,7 +3274,7 @@ mod tests {
         let disabled_auth = FeedSigner::disabled(2, now);
         let disabled_feed = fixture
             .signer
-            .feed_with(&disabled_auth, &fixture.signer.auth, None);
+            .feed_with(&disabled_auth, &fixture.signer.key, None);
         let (child, channels) =
             fixture.child_with(&fixture.control_with_feed(&disabled_feed), &disabled_feed);
         let error = fixture.expect_rejected_default(child, &channels, REJECT_AUTHORIZATION);
@@ -3317,13 +3289,9 @@ mod tests {
         );
         expired_auth["issuedAt"] = json!(now - 200);
         expired_auth["maxNotAfter"] = json!(now - 100);
-        let expired_lease = fixture
+        let expired_feed = fixture
             .signer
-            .signed_lease(&expired_auth, 1, now - 150, now - 100);
-        let expired_feed =
-            fixture
-                .signer
-                .feed_with(&expired_auth, &fixture.signer.auth, Some(expired_lease));
+            .feed_with(&expired_auth, &fixture.signer.key, None);
         let (child, channels) =
             fixture.child_with(&fixture.control_with_feed(&expired_feed), &expired_feed);
         let error = fixture.expect_rejected_default(child, &channels, REJECT_AUTHORIZATION);
@@ -3383,7 +3351,7 @@ mod tests {
     }
 
     #[test]
-    fn session_allows_persisted_renewal_and_rejects_replayed_lease_or_authorization() {
+    fn session_allows_persisted_state_and_rejects_authorization_replay() {
         let now = test_now();
         let fixture = SessionFixture::new();
         let auth = fixture.signer.authorization(
@@ -3393,32 +3361,13 @@ mod tests {
             &new_digest(),
             now,
         );
-        let renewed = fixture.signer.feed(&auth, now, 2);
-        let candidate = fixture.persist(&[&renewed]);
+        let feed = fixture.signer.feed(&auth, now, 1);
+        let candidate = fixture.persist(&[&feed]);
         assert_eq!(candidate.asset_name(), UPDATE_ASSET);
         let before = snapshot(fixture.state_root.path());
 
-        // The older lease for the same signed authorization is a replay.
-        let (child, channels) =
-            fixture.child_with(&fixture.control_with_feed(&fixture.feed), &fixture.feed);
-        let error = fixture.expect_rejected_default(child, &channels, REJECT_AUTHORIZATION);
-        assert!(matches!(error, HelperError::Authorization(_)), "{error:?}");
-
-        // Same lease sequence with a different signed digest is a conflict.
-        let conflict_lease = fixture.signer.signed_lease(&auth, 2, now - 1, now + 3599);
-        let conflict_feed =
-            fixture
-                .signer
-                .feed_with(&auth, &fixture.signer.auth, Some(conflict_lease));
-        let (child, channels) =
-            fixture.child_with(&fixture.control_with_feed(&conflict_feed), &conflict_feed);
-        let error = fixture.expect_rejected_default(child, &channels, REJECT_AUTHORIZATION);
-        assert!(matches!(error, HelperError::Authorization(_)), "{error:?}");
-
-        // A persisted renewal of the same signed state remains acceptable for the same
-        // candidate and artifact.
         let (authorized, mut old_child, channels) =
-            run_accept_session(&fixture, &fixture.control_with_feed(&renewed), &renewed);
+            run_accept_session(&fixture, &fixture.control_with_feed(&feed), &feed);
         assert_eq!(old_child.wait().unwrap().code(), Some(0));
         assert_eq!(
             authorized.candidate().version(),
@@ -3635,26 +3584,16 @@ mod tests {
             .as_str()
             .unwrap()
             .to_owned();
-        let lease_payload = parsed["lease"]["payload"].as_str().unwrap().to_owned();
-        let lease_signature = parsed["lease"]["signature"].as_str().unwrap().to_owned();
         let (child, channels) = fixture.child_with(&fixture.control_with_feed(&feed), &feed);
         let error = fixture.expect_rejected_default(child, &channels, REJECT_AUTHORIZATION);
         let chain = error_chain(&error);
         let debug = format!("{error:?}");
-        for material in [
-            sentinel,
-            payload.as_str(),
-            signature.as_str(),
-            lease_payload.as_str(),
-            lease_signature.as_str(),
-        ] {
+        for material in [sentinel, payload.as_str(), signature.as_str()] {
             assert!(!chain.contains(material), "error chain leaked: {chain}");
             assert!(!debug.contains(material), "debug output leaked: {debug}");
         }
-        for seed in [[0x1Au8; 32], [0x2Bu8; 32]] {
-            let key_hex = hex::encode(seed);
-            assert!(!chain.contains(&key_hex) && !debug.contains(&key_hex));
-        }
+        let key_hex = hex::encode(fixture.signer.key.to_bytes());
+        assert!(!chain.contains(&key_hex) && !debug.contains(&key_hex));
     }
 
     fn assert_staging_old_recovery(fixture: &SessionFixture) {
@@ -3836,7 +3775,7 @@ mod tests {
         let disabled = FeedSigner::disabled(2, now);
         let disabled_feed = fixture
             .signer
-            .feed_with(&disabled, &fixture.signer.auth, None);
+            .feed_with(&disabled, &fixture.signer.key, None);
         assert!(
             fixture
                 .updater
@@ -3873,7 +3812,7 @@ mod tests {
         let disabled = FeedSigner::disabled(2, now);
         let disabled_feed = fixture
             .signer
-            .feed_with(&disabled, &fixture.signer.auth, None);
+            .feed_with(&disabled, &fixture.signer.key, None);
         let state_root = fixture.state_root.path().to_path_buf();
         let updater = &fixture.updater;
         let mut after_state: Option<Vec<(PathBuf, Option<Vec<u8>>)>> = None;

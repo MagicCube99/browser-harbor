@@ -20,18 +20,15 @@ use crate::services::download::test_server::{TestServer, read_request, write_all
 const BYTES: &[u8] = b"synthetic application artifact";
 const FEED_BUDGET: Duration = Duration::from_secs(3);
 
-struct Signs(SigningKey, SigningKey);
+struct Signs(SigningKey);
 
 impl Signs {
     fn new() -> Self {
-        Self(
-            SigningKey::generate(&mut OsRng),
-            SigningKey::generate(&mut OsRng),
-        )
+        Self(SigningKey::generate(&mut OsRng))
     }
 
     fn keys(&self) -> UpdateKeys {
-        UpdateKeys::new(self.0.verifying_key(), self.1.verifying_key()).unwrap()
+        UpdateKeys::new(self.0.verifying_key()).unwrap()
     }
 
     fn authorization(&self, revision: u64, version: &str) -> Value {
@@ -56,22 +53,17 @@ impl Signs {
         self.feed_at(authorization, sequence, unix_utc().unwrap())
     }
 
-    fn feed_at(&self, authorization: &Value, sequence: Option<u64>, now: u64) -> Vec<u8> {
+    fn feed_at(&self, authorization: &Value, _sequence: Option<u64>, _now: u64) -> Vec<u8> {
         fn sign(key: &SigningKey, domain: &[u8], payload: &[u8]) -> Value {
             let sig = key.sign(&[domain, payload].concat());
             json!({"payload": STANDARD.encode(payload), "signature": STANDARD.encode(sig.to_bytes())})
         }
         let auth = serde_json::to_vec(authorization).unwrap();
-        let lease = sequence.map(|sequence| {
-            let payload = serde_json::to_vec(&json!({"schema": 1,
-                "authorizationRevision": authorization["revision"],
-                "authorizationSha256": hex::encode(Sha256::digest(&auth)),
-                "sequence": sequence, "issuedAt": now, "expiresAt": now + 3600}))
-            .unwrap();
-            sign(&self.1, b"BrowserHarbor.app-update.lease.v1\0", &payload)
-        });
-        serde_json::to_vec(&json!({"authorization": sign(&self.0,
-            b"BrowserHarbor.app-update.authorization.v1\0", &auth), "lease": lease}))
+        serde_json::to_vec(&json!({"authorization": sign(
+            &self.0,
+            b"BrowserHarbor.app-update.authorization.v1\0",
+            &auth,
+        )}))
         .unwrap()
     }
 }
@@ -196,7 +188,7 @@ fn post_exit_never_initializes_an_absent_store() {
 }
 
 #[test]
-fn post_exit_requires_the_same_persisted_authorization_lease_and_artifact() {
+fn post_exit_requires_the_same_persisted_authorization_and_artifact() {
     let signs = Signs::new();
     let source = handler(|_| panic!("post-exit check must not contact a feed"));
     let user = tempdir().unwrap();
@@ -204,7 +196,6 @@ fn post_exit_requires_the_same_persisted_authorization_lease_and_artifact() {
     let auth = signs.authorization(3, "v0.9.13");
     let now = unix_utc().unwrap();
     let retained = signs.feed_at(&auth, Some(4), now);
-    let newer_lease = signs.feed_at(&auth, Some(5), now);
     let newer_auth = signs.feed(&signs.authorization(4, "v0.9.14"), Some(1));
     let same_bytes_new_auth = signs.feed(&signs.authorization(4, "v0.9.13"), Some(1));
     assert!(persist_retained(&client, &[&retained], now).is_some());
@@ -221,21 +212,12 @@ fn post_exit_requires_the_same_persisted_authorization_lease_and_artifact() {
         "v0.9.13".parse().unwrap()
     );
     assert!(
-        check(&newer_lease, now + 1).is_err(),
-        "handoff cannot advance the lease"
-    );
-    assert!(
         check(&newer_auth, now + 1).is_err(),
         "handoff cannot advance the authorization"
     );
     assert!(
         check(&same_bytes_new_auth, now + 1).is_err(),
         "identical bytes do not substitute for matching authorization"
-    );
-    let renewal_conflict = signs.feed_at(&auth, Some(4), now + 1);
-    assert!(
-        check(&renewal_conflict, now + 1).is_err(),
-        "equal lease counter with different signed digest"
     );
     let mut changed_auth = auth.clone();
     changed_auth["maxNotAfter"] = json!(now + 9_000);
@@ -265,7 +247,7 @@ fn post_exit_requires_the_same_persisted_authorization_lease_and_artifact() {
         "handoff must honor clock floor"
     );
     assert!(
-        check(&retained, now + 3600).is_err(),
+        check(&retained, now + 10_000).is_err(),
         "expiry has no grace period"
     );
     assert!(
@@ -278,15 +260,15 @@ fn post_exit_requires_the_same_persisted_authorization_lease_and_artifact() {
         wrong_root.check_retained(&retained, installed(), || Ok(now), |_| ()),
         Err(AppUpdateError::Protocol(FeedError::AuthorizationSignature))
     ));
-    assert!(persist_retained(&client, &[&newer_lease], now + 1).is_some());
+    assert!(persist_retained(&client, &[&newer_auth], now + 1).is_some());
     assert!(
         check(&retained, now + 1).is_err(),
-        "persisted newer lease blocks replay"
+        "persisted newer authorization blocks replay"
     );
-    assert!(check(&newer_lease, now + 1).is_ok());
-    assert!(persist_retained(&client, &[&signs.disable(4)], now + 2).is_none());
+    assert!(check(&newer_auth, now + 1).is_ok());
+    assert!(persist_retained(&client, &[&signs.disable(5)], now + 2).is_none());
     assert!(
-        check(&newer_lease, now + 2).is_err(),
+        check(&newer_auth, now + 2).is_err(),
         "persisted withdrawal blocks replay"
     );
 }
@@ -345,11 +327,13 @@ fn post_exit_rechecks_future_and_conflicting_controls_at_persisted_counters() {
         "becoming fresh cannot establish absent durable identity"
     );
     assert!(persist_retained(&client, &[&future], now + 600).is_some());
-    let conflicting_lease = signs.feed_at(&auth, Some(1), now + 601);
-    assert!(persist_retained(&client, &[&future, &conflicting_lease], now + 601).is_none());
+    let mut conflicting_auth = auth.clone();
+    conflicting_auth["maxNotAfter"] = json!(now + 9_000);
+    let conflicting = signs.feed_at(&conflicting_auth, Some(1), now + 601);
+    assert!(persist_retained(&client, &[&future, &conflicting], now + 601).is_none());
     assert!(
         check(&future, now + 601).is_err(),
-        "persisted lease equivocation cannot be healed by a single retained feed"
+        "persisted authorization equivocation cannot be healed by a single retained feed"
     );
 }
 
@@ -517,22 +501,21 @@ async fn confirmed_candidate_cannot_silently_change() {
         )
         .await
         .unwrap();
-    // A lease-only renewal is valid even while the other mirror is one lease behind.
-    *feed.lock().unwrap() = signs.feed(&authorization, Some(2));
+    // Rechecking the same signed authorization remains accepted for the same artifact.
     let handoff = client.refresh_authorization(&prepared).await.unwrap();
     assert_eq!(handoff.staged_path(), prepared.staged_path());
-    assert_ne!(handoff.candidate().signed_feed(), candidate.signed_feed());
+    assert_eq!(handoff.candidate().signed_feed(), candidate.signed_feed());
     // Simultaneous same-byte reauthorization is still a new human approval.
     *feed.lock().unwrap() = signs.feed(&signs.authorization(2, "v0.9.13"), Some(1));
     assert!(matches!(
         client.refresh_authorization(&prepared).await,
         Err(AppUpdateError::AuthorizationChanged)
     ));
-    // A newer authorization with a temporarily absent lease cannot fall back.
+    // A newer authorization changes the approved release and cannot silently replace it.
     *feed.lock().unwrap() = signs.feed(&signs.authorization(3, "v0.9.14"), None);
     assert!(matches!(
         client.refresh_authorization(&prepared).await,
-        Err(AppUpdateError::AuthorizationUnavailable)
+        Err(AppUpdateError::AuthorizationChanged)
     ));
     *feed.lock().unwrap() = b"unavailable".to_vec();
     assert!(client.refresh_authorization(&prepared).await.is_err());
