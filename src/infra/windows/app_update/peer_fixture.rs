@@ -1,5 +1,7 @@
 //! Built only into throwaway child executables by the Windows integration tests.
 
+#![cfg_attr(normal_fixture, allow(dead_code))]
+
 use std::{ffi::c_void, process::ExitCode};
 
 type Handle = *mut c_void;
@@ -13,6 +15,38 @@ unsafe extern "system" {
     fn WaitForSingleObject(handle: Handle, milliseconds: u32) -> u32;
 }
 
+#[cfg(normal_fixture)]
+fn main() -> ExitCode {
+    let args: Vec<String> = std::env::args().skip(1).collect();
+    let cwd = std::env::current_dir()
+        .map(|path| path.display().to_string())
+        .unwrap_or_default();
+    let probe = std::fs::read_to_string("probe-handle.txt")
+        .ok()
+        .and_then(|text| text.trim().parse::<usize>().ok())
+        .map(|raw| {
+            let mut flags = 0u32;
+            // SAFETY: queries flags for a candidate handle number; an uninherited handle number
+            // is invalid in this child process.
+            unsafe { GetHandleInformation(raw as Handle, &mut flags) != 0 }
+        });
+    let inherited = match probe {
+        Some(true) => "true",
+        Some(false) => "false",
+        None => "none",
+    };
+    let report = format!(
+        "args={}\ncwd={}\nprobe_inherited={inherited}\n",
+        args.len(),
+        cwd
+    );
+    if std::fs::write("normal-report.txt", report).is_err() {
+        return ExitCode::from(86);
+    }
+    ExitCode::SUCCESS
+}
+
+#[cfg(not(normal_fixture))]
 fn main() -> ExitCode {
     let raw: Vec<String> = std::env::args().skip(1).collect();
     if raw.first().map(String::as_str) == Some("--wait-fixture") {

@@ -69,6 +69,18 @@ const OLD_EXIT_TIMEOUT: Duration = Duration::from_secs(30);
 /// retries and never past this monotonic deadline.
 const TRIAL_TIMEOUT: Duration = Duration::from_secs(60);
 
+/// Upper bound for waiting on the committed trial to close after the commit receipt. Finite;
+/// the helper never terminates the trial and never waits past this deadline.
+const NORMAL_LAUNCH_WAIT: Duration = Duration::from_secs(10);
+
+/// Poll interval while waiting for the committed trial to exit.
+const NORMAL_LAUNCH_POLL: Duration = Duration::from_millis(25);
+
+/// Upper bound for observing that the update gate is actually free after the committed trial
+/// exited and the helper dropped its exclusive reservation. The OS may signal process exit
+/// slightly before the exited process's shared handle reservation is released.
+const GATE_RELEASE_WAIT: Duration = Duration::from_secs(1);
+
 /// Small deterministic nonzero BootRejected codes. They identify only the failing class and
 /// never carry feed, signature, key or state contents.
 const REJECT_ADMISSION: u8 = 1;
@@ -329,11 +341,32 @@ pub(super) enum HelperStopReason {
     RollbackUncertain,
 }
 
+/// Best-effort normal-startup result after a durable commit. It never changes commit state and
+/// never justifies terminating or rolling back anything.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) enum NormalLaunch {
+    /// The trial exited cleanly, the update gate was released and the verified target was
+    /// launched once as a normal application.
+    Launched,
+    /// The trial did not exit within the bounded wait after commit; nothing was launched.
+    TrialStillRunning,
+    /// The trial exited with a nonzero code after commit; nothing was launched.
+    TrialExited(u32),
+    /// The trial exited cleanly but the update gate was still busy; nothing was launched.
+    GateBusy,
+    /// The trial exited cleanly but the normal launch failed (or no trial was tracked).
+    Failed,
+}
+
 /// Result of the helper prepare -> replace -> trial -> commit/rollback run.
 #[derive(Debug)]
 pub(super) enum HelperRunOutcome {
-    /// `committed.json` is durable and verified; the helper does not wait for trial ack.
-    Committed { trial: Option<Child>, receipt: bool },
+    /// `committed.json` is durable and verified. Normal startup was attempted best-effort only
+    /// after the trial exited cleanly and the exclusive gate was released.
+    Committed {
+        receipt: bool,
+        normal_launch: NormalLaunch,
+    },
     /// No commit record; the original old image is in place (unchanged or safely restored).
     Restored {
         reason: HelperStopReason,
@@ -431,7 +464,9 @@ impl AuthorizedHelper {
 /// original path, waits for its bounded status, commits only while the trial is ready and
 /// alive inside the deadline, and otherwise either safely restores the known new image after
 /// the trial exited or retains pending state. It never kills a process or bypasses a commit
-/// boundary. No main/UI wiring is connected here.
+/// boundary. After a durable commit the helper may launch the normal target once the trial
+/// has exited and the update gate is released. The trial itself never transitions to the
+/// normal application.
 pub(super) fn run_authorized_helper(
     authorized: AuthorizedHelper,
     updater: &AppUpdater,
@@ -448,6 +483,31 @@ fn run_authorized_helper_with<F: FnOnce()>(
     trial_timeout: Duration,
     after_ready: F,
 ) -> Result<HelperRunOutcome, HelperError> {
+    run_authorized_helper_full(
+        authorized,
+        updater,
+        trial_timeout,
+        after_ready,
+        NORMAL_LAUNCH_WAIT,
+        super::peer::spawn_normal_target,
+    )
+}
+
+/// Full helper run with an explicit normal-launch wait budget and launcher, so tests can
+/// observe the post-commit launch without replacing a real product executable. Production
+/// supplies [`NORMAL_LAUNCH_WAIT`] and the direct no-handle Win32 launcher.
+fn run_authorized_helper_full<F, L>(
+    authorized: AuthorizedHelper,
+    updater: &AppUpdater,
+    trial_timeout: Duration,
+    after_ready: F,
+    normal_wait: Duration,
+    launch_normal: L,
+) -> Result<HelperRunOutcome, HelperError>
+where
+    F: FnOnce(),
+    L: FnOnce(&Path, &Path) -> Result<(), WinUpdateError>,
+{
     let HelperTransactionInputs {
         control,
         feed,
@@ -459,6 +519,8 @@ fn run_authorized_helper_with<F: FnOnce()>(
         installed,
         old_exit,
     } = authorized.into_transaction_inputs()?;
+    let normal_target = target_directory.path().join(&target_name);
+    let normal_directory = target_directory.path().to_path_buf();
     if old_exit.transaction() != control.transaction || old_exit.old() != control.old {
         return Err(HelperError::OldExitMismatch);
     }
@@ -649,7 +711,42 @@ fn run_authorized_helper_with<F: FnOnce()>(
         Ok(()) => {
             let receipt = controlled.acknowledge_trial().is_ok();
             let trial = controlled.take_trial_process();
-            Ok(HelperRunOutcome::Committed { trial, receipt })
+            let had_trial = trial.is_some();
+            // Without a receipt the trial cannot proceed to exit until this helper exits, so
+            // do not hold it open for the bounded wait; it will observe the durable record or
+            // time out on its own.
+            let exit = if receipt {
+                match trial.as_ref() {
+                    Some(trial) => wait_committed_trial_exit(trial, normal_wait),
+                    None => Ok(None),
+                }
+            } else {
+                Ok(None)
+            };
+            drop(trial);
+            // Release the helper's exclusive update gate before any normal startup attempt so
+            // the launched application never observes a busy gate. The trial's own inherited
+            // gate copy is released only when the trial process exits.
+            drop(controlled);
+            let normal_launch = match exit {
+                Ok(Some(0)) => {
+                    if wait_gate_released(&target_directory, &target_name, GATE_RELEASE_WAIT) {
+                        match launch_normal(&normal_target, &normal_directory) {
+                            Ok(()) => NormalLaunch::Launched,
+                            Err(_) => NormalLaunch::Failed,
+                        }
+                    } else {
+                        NormalLaunch::GateBusy
+                    }
+                }
+                Ok(Some(code)) => NormalLaunch::TrialExited(code),
+                Ok(None) if had_trial => NormalLaunch::TrialStillRunning,
+                Ok(None) | Err(()) => NormalLaunch::Failed,
+            };
+            Ok(HelperRunOutcome::Committed {
+                receipt,
+                normal_launch,
+            })
         }
         Err(error) => {
             let reason = match error {
@@ -678,6 +775,49 @@ fn run_authorized_helper_with<F: FnOnce()>(
                 }
             }
         }
+    }
+}
+
+/// Poll a committed trial process for up to `limit` for a clean exit. Returns `Ok(Some(code))`
+/// once the narrowed wait handle signals, `Ok(None)` when the trial is still running at the
+/// deadline, or `Err(())` when the process wait itself fails. The trial is never signaled,
+/// terminated or modified.
+fn wait_committed_trial_exit(trial: &Child, limit: Duration) -> Result<Option<u32>, ()> {
+    let deadline = Instant::now().checked_add(limit).ok_or(())?;
+    loop {
+        let remaining = deadline.saturating_duration_since(Instant::now());
+        match trial
+            .wait(remaining.min(NORMAL_LAUNCH_POLL))
+            .map_err(|_| ())?
+        {
+            Some(code) => return Ok(Some(code)),
+            None if Instant::now() >= deadline => return Ok(None),
+            None => {}
+        }
+    }
+}
+
+/// Bounded check that the update gate can be acquired shared, proving the helper's exclusive
+/// reservation and the exited trial's inherited reservation are gone. The probe reservation is
+/// released immediately; the helper never retains a gate handle across the normal launch.
+fn wait_gate_released(directory: &Directory, target_name: &str, limit: Duration) -> bool {
+    let Some(deadline) = Instant::now().checked_add(limit) else {
+        return false;
+    };
+    let gate = Gate::new(directory, target_name);
+    loop {
+        match gate.shared() {
+            Ok(Some(shared)) => {
+                drop(shared);
+                return true;
+            }
+            Ok(None) => {}
+            Err(_) => return false,
+        }
+        if Instant::now() >= deadline {
+            return false;
+        }
+        std::thread::sleep(NORMAL_LAUNCH_POLL);
     }
 }
 
@@ -1539,6 +1679,7 @@ mod tests {
     use serde_json::{Value, json};
     use sha2::{Digest, Sha256};
     use std::{
+        cell::Cell,
         fs,
         process::{Child as StdChild, Command, Stdio},
         ptr,
@@ -1643,15 +1784,22 @@ mod tests {
     }
 
     fn compile_peer_fixture(path: &Path) {
+        compile_peer_fixture_mode(path, &[]);
+    }
+
+    fn compile_peer_fixture_mode(path: &Path, cfgs: &[&str]) {
         let compiler = std::env::var_os("RUSTC").unwrap_or_else(|| "rustc".into());
         let source = Path::new(env!("CARGO_MANIFEST_DIR"))
             .join("src/infra/windows/app_update/peer_fixture.rs");
-        let output = Command::new(compiler)
+        let mut command = Command::new(compiler);
+        command
             .arg(source)
             .args(["--edition=2024", "-D", "warnings", "-o"])
-            .arg(path)
-            .output()
-            .expect("run rustc for peer fixture");
+            .arg(path);
+        for cfg in cfgs {
+            command.args(["--cfg", cfg]);
+        }
+        let output = command.output().expect("run rustc for peer fixture");
         assert!(
             output.status.success(),
             "peer fixture compilation failed: {}",
@@ -3605,19 +3753,46 @@ mod tests {
     }
 
     #[test]
-    fn helper_run_prepares_replaces_commits_ready_trial_and_signals_receipt() {
+    fn helper_run_prepares_replaces_commits_ready_trial_and_launches_normal_after_exit() {
         let mut fixture = SessionFixture::with_trial_fixture(&[]);
         fixture.persist(&[&fixture.feed]);
         let before = snapshot(fixture.state_root.path());
         let new_bytes = fs::read(&fixture.candidate_path).unwrap();
         let authorized = fixture.authorize_for_run();
-        let outcome = run_authorized_helper(authorized, &fixture.updater).unwrap();
-        let HelperRunOutcome::Committed { trial, receipt } = outcome else {
+        let launches = Cell::new(0u32);
+        let mut observed: Option<(PathBuf, PathBuf)> = None;
+        let outcome = run_authorized_helper_full(
+            authorized,
+            &fixture.updater,
+            TRIAL_TIMEOUT,
+            || {},
+            NORMAL_LAUNCH_WAIT,
+            |target, directory| {
+                assert!(
+                    gate_available(&fixture),
+                    "normal launch must happen only after the trial exited and the gate was released"
+                );
+                launches.set(launches.get() + 1);
+                observed = Some((target.to_path_buf(), directory.to_path_buf()));
+                Ok(())
+            },
+        )
+        .unwrap();
+        let HelperRunOutcome::Committed {
+            receipt,
+            normal_launch,
+        } = outcome
+        else {
             panic!("expected committed outcome, got {outcome:?}");
         };
         assert!(receipt);
-        let trial = trial.expect("committed trial process handle");
-        assert_eq!(trial.wait(Duration::from_secs(6)).unwrap(), Some(0));
+        assert_eq!(normal_launch, NormalLaunch::Launched);
+        assert_eq!(launches.get(), 1, "normal target must be launched once");
+        assert_eq!(
+            observed,
+            Some((fixture.target_path.clone(), fixture.directory_path.clone())),
+            "normal launch must target the verified image with the target directory as working directory"
+        );
         assert_eq!(fs::read(&fixture.target_path).unwrap(), new_bytes);
         assert_eq!(
             fs::read(fixture.staging_path.join("replace-backup.exe")).unwrap(),
@@ -3628,6 +3803,205 @@ mod tests {
         assert!(!fixture.staging_path.join("commit.part").exists());
         assert_eq!(snapshot(fixture.state_root.path()), before);
         wait_gate_available(&fixture);
+    }
+
+    #[test]
+    fn helper_run_waits_for_slow_committed_trial_exit_before_launch() {
+        let mut fixture = SessionFixture::with_trial_fixture(&["trial_slow_exit"]);
+        fixture.persist(&[&fixture.feed]);
+        let authorized = fixture.authorize_for_run();
+        let launches = Cell::new(0u32);
+        let started = Instant::now();
+        let outcome = run_authorized_helper_full(
+            authorized,
+            &fixture.updater,
+            Duration::from_secs(3),
+            || {},
+            Duration::from_secs(4),
+            |_, _| {
+                launches.set(launches.get() + 1);
+                Ok(())
+            },
+        )
+        .unwrap();
+        let HelperRunOutcome::Committed {
+            receipt,
+            normal_launch,
+        } = outcome
+        else {
+            panic!("expected committed outcome, got {outcome:?}");
+        };
+        assert!(receipt);
+        assert_eq!(normal_launch, NormalLaunch::Launched);
+        assert_eq!(launches.get(), 1);
+        assert!(
+            started.elapsed() >= Duration::from_millis(1_000),
+            "helper must wait for the trial to exit before launching the normal target"
+        );
+        wait_gate_available(&fixture);
+    }
+
+    #[test]
+    fn helper_run_committed_trial_still_running_is_not_killed_or_launched() {
+        let mut fixture = SessionFixture::with_trial_fixture(&["trial_slow_exit"]);
+        fixture.persist(&[&fixture.feed]);
+        let new_bytes = fs::read(&fixture.candidate_path).unwrap();
+        let authorized = fixture.authorize_for_run();
+        let launches = Cell::new(0u32);
+        let outcome = run_authorized_helper_full(
+            authorized,
+            &fixture.updater,
+            Duration::from_secs(3),
+            || {},
+            Duration::from_millis(150),
+            |_, _| {
+                launches.set(launches.get() + 1);
+                Ok(())
+            },
+        )
+        .unwrap();
+        let HelperRunOutcome::Committed {
+            receipt,
+            normal_launch,
+        } = outcome
+        else {
+            panic!("expected committed outcome, got {outcome:?}");
+        };
+        assert!(receipt);
+        assert_eq!(normal_launch, NormalLaunch::TrialStillRunning);
+        assert_eq!(launches.get(), 0, "must not launch while the trial runs");
+        assert_eq!(fs::read(&fixture.target_path).unwrap(), new_bytes);
+        assert!(fixture.staging_path.join("committed.json").is_file());
+        assert!(
+            !gate_available(&fixture),
+            "the still-running trial keeps its inherited gate and is not terminated"
+        );
+        // The trial exits on its own timer, proving the helper did not kill it.
+        wait_gate_available(&fixture);
+        assert_eq!(fs::read(&fixture.target_path).unwrap(), new_bytes);
+    }
+
+    #[test]
+    fn helper_run_committed_trial_nonzero_exit_does_not_launch() {
+        let mut fixture = SessionFixture::with_trial_fixture(&["trial_fail_after_receipt"]);
+        fixture.persist(&[&fixture.feed]);
+        let new_bytes = fs::read(&fixture.candidate_path).unwrap();
+        let authorized = fixture.authorize_for_run();
+        let launches = Cell::new(0u32);
+        let outcome = run_authorized_helper_full(
+            authorized,
+            &fixture.updater,
+            Duration::from_secs(3),
+            || {},
+            Duration::from_secs(3),
+            |_, _| {
+                launches.set(launches.get() + 1);
+                Ok(())
+            },
+        )
+        .unwrap();
+        let HelperRunOutcome::Committed {
+            receipt,
+            normal_launch,
+        } = outcome
+        else {
+            panic!("expected committed outcome, got {outcome:?}");
+        };
+        assert!(receipt);
+        assert_eq!(normal_launch, NormalLaunch::TrialExited(82));
+        assert_eq!(launches.get(), 0);
+        assert_eq!(fs::read(&fixture.target_path).unwrap(), new_bytes);
+        assert!(fixture.staging_path.join("committed.json").is_file());
+        wait_gate_available(&fixture);
+    }
+
+    #[test]
+    fn helper_run_launch_failure_after_commit_still_returns_committed() {
+        let mut fixture = SessionFixture::with_trial_fixture(&[]);
+        fixture.persist(&[&fixture.feed]);
+        let new_bytes = fs::read(&fixture.candidate_path).unwrap();
+        let authorized = fixture.authorize_for_run();
+        let launches = Cell::new(0u32);
+        let outcome = run_authorized_helper_full(
+            authorized,
+            &fixture.updater,
+            Duration::from_secs(3),
+            || {},
+            NORMAL_LAUNCH_WAIT,
+            |_, _| {
+                launches.set(launches.get() + 1);
+                Err(WinUpdateError::Unavailable(
+                    "synthetic normal launch failure",
+                ))
+            },
+        )
+        .unwrap();
+        let HelperRunOutcome::Committed {
+            receipt,
+            normal_launch,
+        } = outcome
+        else {
+            panic!("expected committed outcome, got {outcome:?}");
+        };
+        assert!(receipt);
+        assert_eq!(normal_launch, NormalLaunch::Failed);
+        assert_eq!(launches.get(), 1);
+        assert_eq!(fs::read(&fixture.target_path).unwrap(), new_bytes);
+        assert!(fixture.staging_path.join("committed.json").is_file());
+        assert!(
+            gate_available(&fixture),
+            "the exclusive gate must already be released even when the normal launch fails"
+        );
+    }
+
+    #[test]
+    fn spawn_normal_target_passes_no_marker_no_handles_and_target_directory() {
+        let root = user_tmpdir("harbor normal launch ");
+        let target = root.path().join("normal-fixture.exe");
+        compile_peer_fixture_mode(&target, &["normal_fixture"]);
+        // An inheritable handle held by this process must not be inherited by the launch.
+        // SAFETY: GetCurrentProcess returns a pseudo handle valid for duplication.
+        let inheritable = inherit(unsafe { GetCurrentProcess() }, Some(SYNCHRONIZE)).unwrap();
+        fs::write(
+            root.path().join("probe-handle.txt"),
+            (inheritable.as_raw_handle() as usize).to_string(),
+        )
+        .unwrap();
+        super::super::peer::spawn_normal_target(&target, root.path()).unwrap();
+        let report_path = root.path().join("normal-report.txt");
+        let until = Instant::now() + Duration::from_secs(10);
+        while !report_path.is_file() {
+            assert!(
+                Instant::now() < until,
+                "normal fixture did not write a report"
+            );
+            std::thread::sleep(Duration::from_millis(10));
+        }
+        let report = fs::read_to_string(&report_path).unwrap();
+        assert!(report.contains("args=0\n"), "{report}");
+        assert!(report.contains("probe_inherited=false\n"), "{report}");
+        let expected = fs::canonicalize(root.path()).unwrap();
+        let expected = expected.to_string_lossy();
+        let expected = expected.strip_prefix(r"\\?\").unwrap_or(&expected);
+        let observed = report
+            .lines()
+            .find_map(|line| line.strip_prefix("cwd="))
+            .expect("report cwd");
+        let observed_canonical = fs::canonicalize(observed).unwrap();
+        let observed_text = observed_canonical.to_string_lossy();
+        assert_eq!(
+            observed_text
+                .strip_prefix(r"\\?\")
+                .unwrap_or(&observed_text),
+            expected
+        );
+        drop(inheritable);
+
+        // A non-executable target fails the normal launch without touching anything else.
+        let broken = root.path().join("broken.exe");
+        fs::write(&broken, b"not an executable").unwrap();
+        let error = super::super::peer::spawn_normal_target(&broken, root.path()).unwrap_err();
+        assert!(matches!(error, WinUpdateError::Win32 { .. }), "{error:?}");
     }
 
     #[test]
@@ -3656,13 +4030,24 @@ mod tests {
             let mut fixture = SessionFixture::with_trial_fixture(cfgs);
             fixture.persist(&[&fixture.feed]);
             let authorized = fixture.authorize_for_run();
-            let outcome = run_authorized_helper_with(
+            let launches = Cell::new(0u32);
+            let outcome = run_authorized_helper_full(
                 authorized,
                 &fixture.updater,
                 Duration::from_secs(3),
                 || {},
+                NORMAL_LAUNCH_WAIT,
+                |_, _| {
+                    launches.set(launches.get() + 1);
+                    Ok(())
+                },
             )
             .unwrap();
+            assert_eq!(
+                launches.get(),
+                0,
+                "rollback must never launch the normal target: {cfgs:?}"
+            );
             match outcome {
                 HelperRunOutcome::Restored { reason, changed } => {
                     assert_eq!(reason, expected, "{cfgs:?}");

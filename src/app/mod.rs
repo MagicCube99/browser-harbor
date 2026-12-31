@@ -16,7 +16,7 @@ use crate::{
         settings::{Settings, TargetConfig},
         target::TargetId,
     },
-    infra::{storage, windows::app_update::TrialCommitVerified},
+    infra::storage,
 };
 
 #[derive(Debug, Error, PartialEq, Eq)]
@@ -38,9 +38,8 @@ pub struct AppState {
     last_error: Option<String>,
     pending_chromeplus: Option<(TargetId, PathBuf)>,
     write_frozen: bool,
-    /// Read-only hold applied while a self-update trial window has not yet verified the
-    /// durable commit record. Unlike the handoff freeze, this hold can only be released by a
-    /// verified commit proof.
+    /// Read-only hold applied while a self-update trial window runs. The trial process never
+    /// transitions into the normal application, so this hold is never released.
     trial_locked: bool,
 }
 
@@ -96,8 +95,8 @@ impl AppState {
     }
 
     /// Builds state for a self-update trial window. Every configuration and window-position
-    /// write stays refused until [`Self::unlock_for_verified_update`] receives a verified
-    /// commit proof.
+    /// write stays refused for the whole lifetime of the trial process, which only verifies
+    /// the durable commit and exits.
     pub(crate) fn for_update_trial(
         saved: Settings,
         store: ConfigStore,
@@ -114,13 +113,6 @@ impl AppState {
         );
         state.trial_locked = true;
         state
-    }
-
-    /// Releases the trial read-only hold only when the caller supplies the proof type that
-    /// can solely be produced by verifying the helper's commit receipt and durable record.
-    pub(crate) fn unlock_for_verified_update(&mut self, _proof: &TrialCommitVerified) {
-        self.trial_locked = false;
-        self.last_error = None;
     }
 
     pub fn is_write_frozen(&self) -> bool {
@@ -1352,8 +1344,8 @@ mod tests {
     }
 
     #[test]
-    fn trial_state_refuses_writes_until_verified_commit_proof_then_unlocks() {
-        use crate::{domain::settings::ThemeMode, infra::windows::app_update::TrialCommitVerified};
+    fn trial_state_refuses_writes_for_its_whole_lifetime() {
+        use crate::domain::settings::ThemeMode;
 
         let directory = tempdir().unwrap();
         let path = directory.path().join("BrowserHarbor.json");
@@ -1384,27 +1376,6 @@ mod tests {
         assert!(state.repair_chromeplus_paths(TargetId::Chrome).is_err());
         assert!(!path.exists());
         assert_eq!(state.saved().theme, ThemeMode::System);
-
-        let proof = TrialCommitVerified::fixture_for_app_state();
-        state.unlock_for_verified_update(&proof);
-        assert!(!state.is_write_frozen());
-        assert!(state.save_if_dirty().unwrap());
-        assert_eq!(
-            ConfigStore::new(path).load().unwrap().theme,
-            ThemeMode::Dark
-        );
-    }
-
-    #[test]
-    fn verified_proof_cannot_release_a_handoff_write_freeze() {
-        use crate::infra::windows::app_update::TrialCommitVerified;
-
-        let directory = tempdir().unwrap();
-        let path = directory.path().join("BrowserHarbor.json");
-        let mut state = AppState::new(Settings::default(), ConfigStore::new(path));
-        state.flush_for_self_update().unwrap();
-        let proof = TrialCommitVerified::fixture_for_app_state();
-        state.unlock_for_verified_update(&proof);
         assert!(state.is_write_frozen());
     }
 

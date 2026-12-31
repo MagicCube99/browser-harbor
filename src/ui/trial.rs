@@ -5,6 +5,9 @@
 //! window position, never starts background metadata/channel/app-update work, and never
 //! launches browsers. It reports `TrialReady` once only after real eframe frames satisfy the
 //! presentation health criterion, then waits non-blockingly for the verified commit proof.
+//! The trial process never transitions into the normal application: once the commit proof is
+//! verified it requests the window to close and exits, leaving the normal startup to the
+//! helper. The trial stays read-only for its entire lifetime.
 
 use std::{
     ffi::OsString,
@@ -16,7 +19,7 @@ use std::{
 use eframe::egui;
 
 use super::{
-    APP_TITLE, BrowserHarborApp, app_native_options, configure_context,
+    APP_TITLE, app_native_options, configure_context,
     localization::{localized, set_language},
 };
 use crate::{
@@ -27,7 +30,7 @@ use crate::{
     config::{self, ConfigStore},
     graphics::TrialHealthRecorder,
     infra::{
-        storage::{self, AppStorage},
+        storage,
         windows::{
             app_update::{
                 TrialCommitOutcome, TrialCommitVerified, TrialControl, TrialUnconfirmedReason,
@@ -62,12 +65,13 @@ enum TrialPhase {
 }
 
 /// Trial-mode application wrapper. It draws only the read-only status panel until a verified
-/// commit proof unlocks the trial-locked [`AppState`]; after that it owns the normal
-/// [`BrowserHarborApp`] and delegates every frame to it. The commit proof is retained for the
-/// process lifetime so the inherited exclusive gate stays held until exit.
+/// commit proof is observed; after that it requests the window to close and stops drawing.
+/// The trial remains read-only for its whole lifetime and never constructs the normal
+/// [`super::BrowserHarborApp`]; the helper launches the normal application after the trial
+/// exits. The commit proof is retained for the process lifetime so the inherited exclusive
+/// gate stays held until exit.
 pub struct TrialApp {
     state: Option<AppState>,
-    storage: AppStorage,
     control: TrialControl,
     recorder: TrialHealthRecorder,
     started_at: Instant,
@@ -78,14 +82,12 @@ pub struct TrialApp {
     seen_device_lost: bool,
     seen_uncaptured_error: bool,
     phase: TrialPhase,
-    normal: Option<BrowserHarborApp>,
     _proof: Option<Box<TrialCommitVerified>>,
 }
 
 impl TrialApp {
     fn new(
         state: AppState,
-        storage: AppStorage,
         control: TrialControl,
         recorder: TrialHealthRecorder,
         started_at: Instant,
@@ -95,7 +97,6 @@ impl TrialApp {
             .unwrap_or(started_at);
         Self {
             state: Some(state),
-            storage,
             control,
             recorder,
             started_at,
@@ -106,7 +107,6 @@ impl TrialApp {
             seen_device_lost: false,
             seen_uncaptured_error: false,
             phase: TrialPhase::Checking,
-            normal: None,
             _proof: None,
         }
     }
@@ -211,26 +211,11 @@ impl TrialApp {
         }
     }
 
+    /// Records the read-only commit proof and moves to the verified phase. The proof retains
+    /// the inherited exclusive gate until process exit; no configuration write, migration or
+    /// normal application transition happens here.
     fn verify_and_transition(&mut self, proof: Box<TrialCommitVerified>) -> bool {
-        let Some(mut state) = self.state.take() else {
-            return false;
-        };
-        state.unlock_for_verified_update(&proof);
-        // Retain the proof, and therefore the inherited exclusive gate, until process exit.
         self._proof = Some(proof);
-        let migration_error = storage::migrate_legacy(&self.storage)
-            .err()
-            .map(|error| format!("迁移旧配置失败：{error}"));
-        let compact_error = ConfigStore::new(self.storage.config_path.clone())
-            .compact_if_needed(state.saved())
-            .err()
-            .map(|error| format!("整理旧配置失败：{error}"));
-        let startup_error = migration_error.or(compact_error);
-        let normal = match startup_error {
-            Some(error) => BrowserHarborApp::with_startup_error(state, error),
-            None => BrowserHarborApp::new(state),
-        };
-        self.normal = Some(normal);
         self.phase = TrialPhase::Verified;
         true
     }
@@ -240,10 +225,7 @@ impl TrialApp {
         let (message, message_color) = match self.phase {
             TrialPhase::Checking => (localized("正在检查新版本窗口…"), palette.accent_text),
             TrialPhase::WaitingCommit => (localized("正在等待更新确认…"), palette.accent_text),
-            TrialPhase::Verified => (
-                localized("更新已验证，正在恢复写入并打开主界面…"),
-                palette.success,
-            ),
+            TrialPhase::Verified => (localized("更新已验证，正在关闭此窗口…"), palette.success),
             TrialPhase::Failed(_) => (
                 localized("更新失败：新版本窗口未通过显示检查，配置未写入；请关闭此窗口"),
                 palette.error,
@@ -318,10 +300,6 @@ impl TrialApp {
 
 impl eframe::App for TrialApp {
     fn ui(&mut self, ui: &mut egui::Ui, frame: &mut eframe::Frame) {
-        if let Some(normal) = self.normal.as_mut() {
-            normal.ui(ui, frame);
-            return;
-        }
         if let Some(state) = self.state.as_ref() {
             set_language(state.draft().language);
         }
@@ -334,8 +312,11 @@ impl eframe::App for TrialApp {
             None => (false, true),
         };
         self.advance(now, window_visible, minimized);
-        if let Some(normal) = self.normal.as_mut() {
-            normal.ui(ui, frame);
+        if matches!(self.phase, TrialPhase::Verified) {
+            // The trial never becomes the normal application: the helper waits for this
+            // process to exit and then launches the verified target itself. Stop drawing and
+            // stop reporting; the window close releases the single-instance guard.
+            ui.ctx().send_viewport_cmd(egui::ViewportCommand::Close);
             return;
         }
         self.draw_trial_panel(ui);
@@ -345,12 +326,6 @@ impl eframe::App for TrialApp {
         }
         if matches!(self.phase, TrialPhase::Checking | TrialPhase::WaitingCommit) {
             ui.ctx().request_repaint_after(TRIAL_REPAINT_INTERVAL);
-        }
-    }
-
-    fn on_exit(&mut self) {
-        if let Some(normal) = self.normal.as_mut() {
-            eframe::App::on_exit(normal);
         }
     }
 }
@@ -437,7 +412,7 @@ where
     );
     let recorder = TrialHealthRecorder::new();
     let error_control = control.clone();
-    let app = TrialApp::new(state, app_storage, control, recorder.clone(), started_at);
+    let app = TrialApp::new(state, control, recorder.clone(), started_at);
     let mut options = app_native_options(initial_position);
     options.wgpu_options.wgpu_setup = graphics.into();
     let surface_recorder = recorder.clone();
@@ -467,5 +442,123 @@ where
             );
             1
         }
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::{
+        config::ConfigStore,
+        domain::settings::{Settings, ThemeMode},
+    };
+    use eframe::egui::{ViewportCommand, ViewportId};
+    use egui_kittest::{Harness, kittest::Queryable};
+    use egui_system_font_provider::SystemFontProvider;
+    use std::{fs, path::PathBuf, sync::Arc};
+
+    fn trial_app(outcome: TrialCommitOutcome, phase: TrialPhase) -> (TrialApp, tempfile::TempDir) {
+        let directory = tempfile::tempdir().unwrap();
+        let path = directory.path().join("BrowserHarbor.json");
+        let state = AppState::for_update_trial(
+            Settings::default(),
+            ConfigStore::new(path.clone()),
+            directory.path().to_path_buf(),
+            path,
+            directory.path().join("portable/BrowserHarbor.json"),
+        );
+        let control = TrialControl::fixture_scripted(outcome);
+        if matches!(phase, TrialPhase::WaitingCommit) {
+            assert!(control.report_ready());
+        }
+        let mut app = TrialApp::new(state, control, TrialHealthRecorder::new(), Instant::now());
+        app.phase = phase;
+        (app, directory)
+    }
+
+    fn harness_for(app: TrialApp) -> Harness<'static, TrialApp> {
+        Harness::builder()
+            .with_size(egui::vec2(560.0, 420.0))
+            .with_context_setup(|ctx| {
+                ctx.add_font_provider(Arc::new(SystemFontProvider::new()));
+                configure_context(ctx, ThemeMode::System);
+            })
+            .build_eframe(move |_cc| app)
+    }
+
+    fn requests_close(harness: &Harness<'static, TrialApp>) -> bool {
+        harness.output().viewport_output[&ViewportId::ROOT]
+            .commands
+            .contains(&ViewportCommand::Close)
+    }
+
+    fn entries(root: &Path) -> Vec<PathBuf> {
+        let mut entries: Vec<PathBuf> = fs::read_dir(root)
+            .unwrap()
+            .map(|entry| entry.unwrap().file_name().into())
+            .collect();
+        entries.sort();
+        entries
+    }
+
+    #[test]
+    fn verified_commit_requests_close_without_normal_app_and_keeps_read_only() {
+        let (app, directory) = trial_app(
+            TrialCommitOutcome::Verified(Box::new(TrialCommitVerified::fixture_for_trial())),
+            TrialPhase::WaitingCommit,
+        );
+        let before = entries(directory.path());
+        let mut harness = harness_for(app);
+        harness.step();
+
+        assert!(
+            requests_close(&harness),
+            "a verified trial must only request the window to close"
+        );
+        let app = harness.state();
+        assert!(matches!(app.phase, TrialPhase::Verified));
+        assert!(
+            app._proof.is_some(),
+            "the verified proof must be retained for the process lifetime"
+        );
+        let state = app.state.as_ref().expect("trial state");
+        assert!(state.is_write_frozen(), "trial must stay read-only");
+        assert!(!state.config_path().exists());
+        assert_eq!(
+            entries(directory.path()),
+            before,
+            "verified trial must not migrate, compact or write configuration"
+        );
+        assert!(
+            harness.query_by_label_contains("更新已验证").is_none(),
+            "verified trial must stop drawing the status panel"
+        );
+    }
+
+    #[test]
+    fn invalid_commit_outcome_does_not_close_unlock_or_write() {
+        let (app, directory) = trial_app(TrialCommitOutcome::Invalid, TrialPhase::WaitingCommit);
+        let before = entries(directory.path());
+        let mut harness = harness_for(app);
+        harness.run();
+
+        assert!(
+            !requests_close(&harness),
+            "an invalid commit proof must never close the window"
+        );
+        let app = harness.state();
+        assert!(matches!(
+            app.phase,
+            TrialPhase::Unconfirmed(UnconfirmedReason::InvalidRecord)
+        ));
+        assert!(app._proof.is_none());
+        assert!(
+            app.state.as_ref().expect("trial state").is_write_frozen(),
+            "invalid proof must never unlock configuration writes"
+        );
+        assert!(!directory.path().join("BrowserHarbor.json").exists());
+        assert_eq!(entries(directory.path()), before);
+        harness.step();
+        assert!(!requests_close(&harness));
     }
 }
