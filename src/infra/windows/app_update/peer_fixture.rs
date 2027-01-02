@@ -40,7 +40,8 @@ fn main() -> ExitCode {
         args.len(),
         cwd
     );
-    if std::fs::write("normal-report.txt", report).is_err() {
+    let temp = "normal-report.tmp";
+    if std::fs::write(temp, report).is_err() || std::fs::rename(temp, "normal-report.txt").is_err() {
         return ExitCode::from(86);
     }
     ExitCode::SUCCESS

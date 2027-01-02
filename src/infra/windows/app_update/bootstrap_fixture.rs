@@ -274,11 +274,11 @@ fn run_helper(h: &[Handle; 8]) -> u8 {
             return 75;
         }
     }
+    // Check the wait-only authorization/abort handles before signaling helper_ready:
+    // once ready is signaled the parent may immediately authorize old exit, which would
+    // otherwise race the not-yet-signaled assertion below.
     // SAFETY: fixture-only event operations on live inherited handles.
     unsafe {
-        if SetEvent(h[3]) == 0 || WaitForSingleObject(h[3], 0) != WAIT_FAILED {
-            return 75;
-        }
         if SetEvent(h[4]) != 0 || WaitForSingleObject(h[4], 0) != WAIT_TIMEOUT {
             return 76;
         }
@@ -291,6 +291,13 @@ fn run_helper(h: &[Handle; 8]) -> u8 {
     }
     if !check_gate(h[7]) {
         return 78;
+    }
+    // SAFETY: fixture-only event operations on live inherited handles; publish readiness
+    // only after all handle checks have completed.
+    unsafe {
+        if SetEvent(h[3]) == 0 || WaitForSingleObject(h[3], 0) != WAIT_FAILED {
+            return 75;
+        }
     }
     let release = if wait_abort { h[5] } else { h[4] };
     let late_exit = cfg!(accepted_late_exit);
