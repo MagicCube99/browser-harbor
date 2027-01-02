@@ -425,11 +425,11 @@ fn run_trial(h: &[Handle; 6]) -> u8 {
     if !write_mapped(h[1], FILE_MAP_WRITE, 64, &frame) {
         return 81;
     }
+    // Check the wait-only commit receipt and inherited process/gate slots before
+    // signaling trial_status; otherwise the parent may release the trial immediately
+    // after seeing the status frame and race these not-yet-signaled assertions.
     // SAFETY: fixture-only event operations on live inherited handles.
     unsafe {
-        if SetEvent(h[2]) == 0 || WaitForSingleObject(h[2], 0) != WAIT_FAILED {
-            return 81;
-        }
         if SetEvent(h[3]) != 0 || WaitForSingleObject(h[3], 0) != WAIT_TIMEOUT {
             return 82;
         }
@@ -439,6 +439,13 @@ fn run_trial(h: &[Handle; 6]) -> u8 {
     }
     if !check_gate(h[5]) {
         return 84;
+    }
+    // SAFETY: fixture-only event operations on live inherited handles; publish readiness
+    // only after all checks have completed.
+    unsafe {
+        if SetEvent(h[2]) == 0 || WaitForSingleObject(h[2], 0) != WAIT_FAILED {
+            return 81;
+        }
     }
     if cfg!(trial_ready_exit) {
         return 0;
