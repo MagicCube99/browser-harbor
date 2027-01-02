@@ -58,7 +58,7 @@ fn show_signed_update_prompt(app: &mut BrowserHarborApp, ctx: &egui::Context) {
             );
             ui.add_space(12.0);
             ui.with_layout(Layout::right_to_left(Align::Center), |ui| {
-                confirm = ui.localized_button("确认更新并重启").clicked();
+                confirm = ui.localized_button("确认自动更新并重启").clicked();
                 cancel = ui.localized_button("取消").clicked();
             });
         });

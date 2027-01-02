@@ -321,7 +321,7 @@ impl SelfUpdateState {
         match self.phase {
             SignedUpdatePhase::Preparing if self.cancel_requested() => Some("正在取消更新…"),
             SignedUpdatePhase::Preparing => Some("正在下载并校验 Browser Harbor 更新…"),
-            SignedUpdatePhase::Finalizing => Some("正在准备更新并重启…"),
+            SignedUpdatePhase::Finalizing => Some("正在准备自动更新并重启…"),
             _ => None,
         }
     }
@@ -820,8 +820,11 @@ pub(super) fn show_signed_update_menu_item(
     version: &str,
     enabled: bool,
 ) -> bool {
-    let label = localized_button("更新并重启").min_size(egui::vec2(120.0, 24.0));
-    let response = ui.add_enabled(enabled, label);
+    let response = ui
+        .add_enabled_ui(enabled, |ui| {
+            ui.add_sized([132.0, 24.0], localized_button("自动更新并重启"))
+        })
+        .inner;
     let clicked = response.clicked();
     let hint = if enabled {
         format!(

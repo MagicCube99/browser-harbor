@@ -224,16 +224,16 @@ fn exact_translation(text: &str) -> Option<&'static str> {
             "This window is read-only and will not write configuration or start a browser."
         }
         "更新已验证" => "Update verified",
-        "更新并重启" => "Update and restart",
+        "自动更新并重启" => "Update and restart",
         "更新 Browser Harbor" => "Update Browser Harbor",
-        "确认更新并重启" => "Confirm update and restart",
+        "确认自动更新并重启" => "Confirm update and restart",
         "取消更新" => "Cancel update",
         "已验签的新版本" => "Verified new version",
         "点击查看并确认更新" => "click to review and confirm the update",
         "正在下载并校验 Browser Harbor 更新…" => {
             "Downloading and verifying the Browser Harbor update..."
         }
-        "正在准备更新并重启…" => "Preparing to update and restart...",
+        "正在准备自动更新并重启…" => "Preparing to update and restart...",
         "正在取消更新…" => "Cancelling the update...",
         "正在取消 Browser Harbor 更新…" => "Cancelling the Browser Harbor update...",
         "已取消 Browser Harbor 更新" => "Browser Harbor update cancelled",
@@ -1149,8 +1149,11 @@ mod tests {
 
         set_language(Language::Chinese);
         set_language(Language::English);
-        assert_eq!(localized("更新并重启"), "Update and restart");
-        assert_eq!(localized("确认更新并重启"), "Confirm update and restart");
+        assert_eq!(localized("自动更新并重启"), "Update and restart");
+        assert_eq!(
+            localized("确认自动更新并重启"),
+            "Confirm update and restart"
+        );
         assert_eq!(
             localized("正在下载并校验 Browser Harbor 更新…"),
             "Downloading and verifying the Browser Harbor update..."

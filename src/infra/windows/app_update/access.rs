@@ -7,12 +7,14 @@ use std::{
     io,
     mem::size_of,
     os::windows::io::{AsRawHandle, FromRawHandle, OwnedHandle},
-    path::Path,
+    path::{Component, Path, Prefix},
     ptr,
 };
 
 use windows_sys::Win32::{
-    Foundation::{ERROR_INSUFFICIENT_BUFFER, GENERIC_ALL, GENERIC_WRITE, LocalFree},
+    Foundation::{
+        ERROR_INSUFFICIENT_BUFFER, GENERIC_ALL, GENERIC_WRITE, INVALID_HANDLE_VALUE, LocalFree,
+    },
     Security::{
         ACCESS_ALLOWED_ACE, ACL, ACL_SIZE_INFORMATION, AclSizeInformation,
         Authorization::{
@@ -26,10 +28,15 @@ use windows_sys::Win32::{
         WinLocalSystemSid,
     },
     Storage::FileSystem::{
-        CreateDirectoryW, DELETE, FILE_APPEND_DATA, FILE_DELETE_CHILD, FILE_WRITE_ATTRIBUTES,
-        FILE_WRITE_DATA, FILE_WRITE_EA, WRITE_DAC, WRITE_OWNER,
+        CreateDirectoryW, CreateFileW, DELETE, FILE_ADD_FILE, FILE_APPEND_DATA, FILE_DELETE_CHILD,
+        FILE_FLAG_BACKUP_SEMANTICS, FILE_FLAG_OPEN_REPARSE_POINT, FILE_SHARE_DELETE,
+        FILE_SHARE_READ, FILE_SHARE_WRITE, FILE_WRITE_ATTRIBUTES, FILE_WRITE_DATA, FILE_WRITE_EA,
+        OPEN_EXISTING, WRITE_DAC, WRITE_OWNER,
     },
-    System::Threading::{GetCurrentProcess, OpenProcessToken},
+    System::{
+        SystemInformation::GetWindowsDirectoryW,
+        Threading::{GetCurrentProcess, OpenProcessToken},
+    },
 };
 
 use super::{
@@ -52,6 +59,127 @@ impl Drop for Local {
         // SAFETY: only initialized from Win32 APIs returning LocalAlloc memory, or null.
         unsafe { LocalFree(self.0) };
     }
+}
+
+/// Returns true for ordinary non-system locations on any fixed NTFS disk (for example
+/// Desktop, Downloads, a user folder or D:\Tools\Browser). Windows, Program Files,
+/// ProgramData and other system-level directories are excluded, as is the system-drive root.
+/// Callers separately verify that the current user can write the directory; the staging
+/// directory keeps its private protected ACL and pinned ancestor handles.
+fn allow_relaxed_acl_location(path: &Path) -> bool {
+    let Some(windows_dir) = windows_directory() else {
+        return false;
+    };
+    allow_relaxed_acl_location_for(path, &windows_dir)
+}
+
+fn allow_relaxed_acl_location_for(path: &Path, windows_dir: &Path) -> bool {
+    let mut components = path.components();
+    let Some(Component::Prefix(prefix)) = components.next() else {
+        return false;
+    };
+    let drive = match prefix.kind() {
+        Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) => char::from(drive),
+        _ => return false,
+    };
+    if !matches!(components.next(), Some(Component::RootDir)) {
+        return false;
+    }
+    let system_drive = windows_dir
+        .components()
+        .find_map(|component| match component {
+            Component::Prefix(prefix) => match prefix.kind() {
+                Prefix::Disk(drive) | Prefix::VerbatimDisk(drive) => Some(char::from(drive)),
+                _ => None,
+            },
+            _ => None,
+        });
+    let first = match components.next() {
+        Some(Component::Normal(first)) => Some(first.to_string_lossy().to_ascii_lowercase()),
+        None => None,
+        _ => return false,
+    };
+    if first.is_none() && system_drive.is_some_and(|system| drive.eq_ignore_ascii_case(&system)) {
+        return false;
+    }
+    let lower_path = path
+        .to_string_lossy()
+        .replace('/', "\\")
+        .to_ascii_lowercase();
+    let lower_windows = windows_dir
+        .to_string_lossy()
+        .replace('/', "\\")
+        .trim_end_matches('\\')
+        .to_ascii_lowercase();
+    if !lower_windows.is_empty()
+        && (lower_path == lower_windows || lower_path.starts_with(&format!("{lower_windows}\\")))
+    {
+        return false;
+    }
+    if let Some(name) = first {
+        const SYSTEM_NAMES: &[&str] = &[
+            "windows",
+            "program files",
+            "program files (x86)",
+            "programdata",
+            "system volume information",
+            "recovery",
+            "$recycle.bin",
+            "boot",
+            "efi",
+            "perflogs",
+            "documents and settings",
+            "config.msi",
+            "$windows.~bt",
+            "$windows.~ws",
+            "msocache",
+        ];
+        if SYSTEM_NAMES.contains(&name.as_str()) {
+            return false;
+        }
+    }
+    true
+}
+
+fn windows_directory() -> Option<std::path::PathBuf> {
+    let mut buffer = [0u16; 260];
+    // SAFETY: writable NUL-terminated buffer of the documented fixed capacity.
+    let len = unsafe { GetWindowsDirectoryW(buffer.as_mut_ptr(), buffer.len() as u32) } as usize;
+    if len == 0 || len >= buffer.len() {
+        return None;
+    }
+    Some(std::path::PathBuf::from(String::from_utf16_lossy(
+        &buffer[..len],
+    )))
+}
+
+/// Non-mutating effective access probe: opening a directory with FILE_ADD_FILE asks Windows
+/// whether the current user may create entries there without creating or changing anything.
+fn directory_writable(path: &Path) -> Result<bool, WinUpdateError> {
+    let wide = wide(path.as_os_str());
+    // SAFETY: NUL-terminated path, explicit share mode, and a directory handle that is
+    // owned and closed immediately. OPEN_EXISTING and FILE_ADD_FILE never write data.
+    let raw = unsafe {
+        CreateFileW(
+            wide.as_ptr(),
+            FILE_ADD_FILE,
+            FILE_SHARE_READ | FILE_SHARE_WRITE | FILE_SHARE_DELETE,
+            ptr::null(),
+            OPEN_EXISTING,
+            FILE_FLAG_BACKUP_SEMANTICS | FILE_FLAG_OPEN_REPARSE_POINT,
+            ptr::null_mut(),
+        )
+    };
+    if raw == INVALID_HANDLE_VALUE {
+        let source = io::Error::last_os_error();
+        if source.raw_os_error() == Some(5) {
+            return Ok(false);
+        }
+        return Err(WinUpdateError::io(path, source));
+    }
+    // SAFETY: CreateFileW returned a new owned handle.
+    drop(unsafe { OwnedHandle::from_raw_handle(raw) });
+    Ok(true)
 }
 
 impl User {
@@ -184,6 +312,9 @@ impl User {
         directory: &Directory,
         private: bool,
     ) -> Result<(), WinUpdateError> {
+        if !private && !directory_writable(directory.path())? {
+            return Err(WinUpdateError::unsafe_path(directory.path()));
+        }
         directory.check_chain(|file, path, leaf| self.check(file, path, leaf, leaf && private))
     }
 
@@ -315,8 +446,11 @@ impl User {
                 | FILE_WRITE_EA
                 | FILE_DELETE_CHILD;
             const ADD_OR_WRITE: u32 = FILE_WRITE_DATA | FILE_APPEND_DATA;
+            let relaxed_location = !private && allow_relaxed_acl_location(path);
             let forbidden = if private {
                 u32::MAX
+            } else if relaxed_location {
+                0
             } else {
                 MUTATE_ANCESTOR | if leaf { ADD_OR_WRITE } else { 0 }
             };
@@ -375,5 +509,50 @@ impl User {
             return Err(WinUpdateError::io(path, io::Error::last_os_error()));
         }
         Ok(())
+    }
+}
+
+#[cfg(test)]
+mod location_tests {
+    use super::allow_relaxed_acl_location_for;
+    use std::path::Path;
+
+    #[test]
+    fn ordinary_locations_on_any_fixed_drive_are_relaxed_except_system_names() {
+        let windows = Path::new(r"C:\Windows");
+        assert!(allow_relaxed_acl_location_for(Path::new(r"D:\"), windows));
+        assert!(allow_relaxed_acl_location_for(
+            Path::new(r"D:\Tools\Browser"),
+            windows
+        ));
+        assert!(allow_relaxed_acl_location_for(
+            Path::new(r"C:\Tools\Browser"),
+            windows
+        ));
+        assert!(allow_relaxed_acl_location_for(
+            Path::new(r"C:\Users\Yiding\Desktop"),
+            windows
+        ));
+        assert!(allow_relaxed_acl_location_for(
+            Path::new(r"C:\Users\Yiding\Downloads"),
+            windows
+        ));
+        assert!(!allow_relaxed_acl_location_for(Path::new(r"C:\"), windows));
+        assert!(!allow_relaxed_acl_location_for(
+            Path::new(r"C:\Windows\System32"),
+            windows
+        ));
+        assert!(!allow_relaxed_acl_location_for(
+            Path::new(r"D:\Windows\System32"),
+            windows
+        ));
+        assert!(!allow_relaxed_acl_location_for(
+            Path::new(r"C:\Program Files\App"),
+            windows
+        ));
+        assert!(!allow_relaxed_acl_location_for(
+            Path::new(r"C:\ProgramData\App"),
+            windows
+        ));
     }
 }
