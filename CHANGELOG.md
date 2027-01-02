@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.13 — 2027-01-02
+
+- Added optional signed application self-update support. Updates require explicit user confirmation, verify a signed feed and artifact digest, keep the previous executable for recovery, launch the new version read-only for startup verification, and preserve configuration and managed browsers.
+
 ## v0.9.12 — 2026-12-24
 
 - Large GitHub downloads now prefer acceleration routes that transfer a small sample faster, rather than routes that merely respond sooner. Official fallback and download integrity checks are unchanged.
