@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.18 — 2027-01-02
+
+- Allow signed in-app updates in ordinary current-user-writable NTFS directories on any fixed drive (including Desktop, Downloads and non-system folders), excluding system directories and unwritable locations. The update menu action is now centered and labeled “Auto-update and restart”.
+
 ## v0.9.17 — 2027-01-02
 
 - Test update target for signed in-app self-update verification, confirmation, read-only trial startup and recovery.
