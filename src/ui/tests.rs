@@ -3626,14 +3626,14 @@ fn open_version_menu(harness: &mut Harness<'static, BrowserHarborApp>) {
 fn open_signed_update_confirmation(harness: &mut Harness<'static, BrowserHarborApp>) {
     open_version_menu(harness);
     harness
-        .get_by_role_and_label(Role::Button, "更新并重启")
+        .get_by_role_and_label(Role::Button, "自动更新并重启")
         .click();
     harness.run();
 }
 
 fn confirm_signed_update_dialog(harness: &mut Harness<'static, BrowserHarborApp>) {
     harness
-        .get_by_role_and_label(Role::Button, "确认更新并重启")
+        .get_by_role_and_label(Role::Button, "确认自动更新并重启")
         .click();
     harness.step();
 }
@@ -3668,7 +3668,7 @@ fn assert_no_signed_action(harness: &mut Harness<'static, BrowserHarborApp>) {
     open_version_menu(harness);
     assert!(
         harness
-            .query_by_role_and_label(Role::Button, "更新并重启")
+            .query_by_role_and_label(Role::Button, "自动更新并重启")
             .is_none(),
         "no signed update action may be offered"
     );
@@ -3693,7 +3693,7 @@ fn signed_update_action_absent_without_keys_and_manual_links_remain() {
     harness.run();
     assert!(
         harness
-            .query_by_role_and_label(Role::Button, "更新并重启")
+            .query_by_role_and_label(Role::Button, "自动更新并重启")
             .is_none()
     );
     assert_manual_release_links(&mut harness);
@@ -3723,7 +3723,7 @@ fn signed_update_action_absent_without_valid_candidate() {
     harness.run();
     assert!(
         harness
-            .query_by_role_and_label(Role::Button, "更新并重启")
+            .query_by_role_and_label(Role::Button, "自动更新并重启")
             .is_none()
     );
     assert_manual_release_links(&mut harness);
@@ -3742,7 +3742,7 @@ fn signed_update_requires_confirmation_before_layout_or_download() {
     assert_eq!(counts.check.load(Ordering::SeqCst), 1);
 
     open_version_menu(&mut harness);
-    let item = harness.get_by_role_and_label(Role::Button, "更新并重启");
+    let item = harness.get_by_role_and_label(Role::Button, "自动更新并重启");
     assert!(!item.accesskit_node().is_disabled());
     item.click();
     harness.run();
@@ -3790,7 +3790,7 @@ fn active_browser_operation_blocks_signed_update_start() {
     assert!(harness.state().operation.is_some());
 
     open_version_menu(&mut harness);
-    let item = harness.get_by_role_and_label(Role::Button, "更新并重启");
+    let item = harness.get_by_role_and_label(Role::Button, "自动更新并重启");
     assert!(item.accesskit_node().is_disabled());
     harness.state_mut().request_signed_app_update();
     assert_eq!(
