@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.21 — 2027-01-02
+
+- Test update target for signed in-app self-update verification including ordinary-folder owner/ACL relaxation.
+
 ## v0.9.20 — 2027-01-02
 
 - Allow automatic updates in ordinary current-user-writable fixed-NTFS folders even when the folder or executable inherits an owner SID from an older installation or migrated volume (for example D:\Tools\Browser), while keeping private staging and system-directory protections strict.
