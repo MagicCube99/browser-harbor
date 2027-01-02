@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.22 — 2027-01-02
+
+- Test update target for signed in-app self-update verification with ordinary-folder owner/ACL relaxation and updated auto-update menu action.
+
 ## v0.9.21 — 2027-01-02
 
 - Test update target for signed in-app self-update verification including ordinary-folder owner/ACL relaxation.

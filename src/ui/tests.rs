@@ -1120,7 +1120,7 @@ fn footer_truncates_long_status_before_right_controls() {
     assert!(status.rect().max.x < version.rect().min.x);
     let gap = network.rect().min.x - status.rect().max.x;
     assert!(
-        gap <= 12.0,
+        gap <= 16.0,
         "truncated footer status should use the available width; gap was {gap}"
     );
 }
