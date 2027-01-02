@@ -341,6 +341,7 @@ impl User {
         private: bool,
     ) -> Result<(), WinUpdateError> {
         let reject = || WinUpdateError::unsafe_path(path);
+        let relaxed_location = !private && allow_relaxed_acl_location(path);
         let (mut owner, mut dacl, mut sd) = (ptr::null_mut(), ptr::null_mut(), ptr::null_mut());
         // SAFETY: live file has READ_CONTROL; successful outputs reference the returned descriptor.
         let code = unsafe {
@@ -365,8 +366,10 @@ impl User {
         if sd.0.is_null() || owner.is_null() || dacl.is_null() {
             return Err(reject());
         }
-        // SAFETY: owner is a SID from this live security descriptor.
-        if unsafe { IsValidSid(owner) } == 0 || !self.trusted(owner) {
+        // SAFETY: owner is a SID from this live security descriptor. Ordinary non-system
+        // locations may carry an inherited owner SID from an older installation/volume;
+        // private staging and system-protected locations still require a trusted owner.
+        if unsafe { IsValidSid(owner) } == 0 || (!relaxed_location && !self.trusted(owner)) {
             return Err(reject());
         }
         if private {
@@ -446,7 +449,6 @@ impl User {
                 | FILE_WRITE_EA
                 | FILE_DELETE_CHILD;
             const ADD_OR_WRITE: u32 = FILE_WRITE_DATA | FILE_APPEND_DATA;
-            let relaxed_location = !private && allow_relaxed_acl_location(path);
             let forbidden = if private {
                 u32::MAX
             } else if relaxed_location {
