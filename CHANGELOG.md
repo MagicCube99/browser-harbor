@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.14 — 2027-01-02
+
+- Test release enabling signed in-app self-update verification and handoff. Version 0.9.13 can check the signed feed, show “Update and restart” after confirmation, keep GitHub/Gitee links, and update to this version after verification.
+
 ## v0.9.13 — 2027-01-02
 
 - Added optional signed application self-update support. Updates require explicit user confirmation, verify a signed feed and artifact digest, keep the previous executable for recovery, launch the new version read-only for startup verification, and preserve configuration and managed browsers.
