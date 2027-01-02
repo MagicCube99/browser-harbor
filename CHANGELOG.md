@@ -2,6 +2,10 @@
 
 [简体中文](CHANGELOG.zh-CN.md) · English
 
+## v0.9.16 — 2027-01-02
+
+- Test update target for signed in-app self-update verification, confirmation, read-only trial startup and recovery.
+
 ## v0.9.15 — 2027-01-02
 
 - First keyed test release with the embedded application-update public key. Install manually once; later authorized versions can update in place after confirmation.
