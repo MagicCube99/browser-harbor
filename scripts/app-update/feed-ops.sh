@@ -65,7 +65,9 @@ file_size_bytes() {
 }
 
 file_sha256() {
-  sha256sum "$1" | awk '{print $1}'
+  # GNU sha256sum prefixes the hash with a backslash when the path contains a
+  # backslash (for example a Windows runner temp path); remove that escape and CR.
+  sha256sum "$1" | awk '{print $1}' | tr -d '\\\r'
 }
 
 parse_verify_line() {
